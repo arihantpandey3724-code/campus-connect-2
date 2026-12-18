@@ -3,7 +3,11 @@ package com.campusconnect.iiitg
 import android.os.Bundle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
@@ -28,6 +32,7 @@ import com.campusconnect.iiitg.ui.hostel.HostelModule
 import com.campusconnect.iiitg.ui.links.LinksModule
 import com.campusconnect.iiitg.ui.mess.MessModule
 import com.campusconnect.iiitg.ui.notice.NoticeBoardModule
+import com.campusconnect.iiitg.ui.profile.StudentProfileScreen
 import com.campusconnect.iiitg.viewmodel.AppSessionViewModel
 
 class MainActivity : FragmentActivity() {
@@ -36,7 +41,15 @@ class MainActivity : FragmentActivity() {
         setContent {
             MaterialTheme {
                 Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-                    CampusSuperApp()
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .statusBarsPadding()
+                            .navigationBarsPadding()
+                            .imePadding()
+                    ) {
+                        CampusSuperApp()
+                    }
                 }
             }
         }
@@ -136,6 +149,10 @@ fun CampusSuperApp(sessionViewModel: AppSessionViewModel = viewModel()) {
             )
             "Links" -> LinksModule(onBack = { sessionViewModel.navigateTo("Dashboard") })
             "Future" -> FutureProjectsModule(onBack = { sessionViewModel.navigateTo("Dashboard") })
+            "Profile" -> StudentProfileScreen(
+                userEmail = userEmail,
+                onBack = { sessionViewModel.navigateTo("Dashboard") }
+            )
         }
     }
 }

@@ -8,21 +8,22 @@ Official campus utility and student services Android application for **Indian In
 
 ### Student Experience
 * **Authentication & Security:** Institutional `@iiitg.ac.in` email verification, dedicated Official/Admin Portal entry, and biometric/device-PIN session lock (`BiometricHelper`).
-* **Grievance Redressal Portal:** Categorized issue reporting (`Boy's Hostel`, `Girl's Hostel`, `SAC`, `Academic Block`, `Others`) with urgent safety flagging, ticket tracking, and official admin remarks.
+* **My IIITG Profile (`students`):** Full IIITG academic/hostel/emergency profile view & editing; IT-Cell-verified roll number, programme, department, batch, and hostel fields lock automatically after verification.
+* **Grievance Redressal Portal:** Categorized issue reporting (`Boy's Hostel`, `Girl's Hostel`, `SAC`, `Academic Block`, `Others`) with urgent safety flagging, compact summary cards, full detail sheets with query replies, and live form pause banners.
 * **Academics Hub:** Gemini-powered AI Study Planner, SPI/CPI goal feasibility calculator, Course Manager, 75% Attendance Tracker, and Campus Phone Directory.
-* **Hostel Hub:** Outstation Leave applications, status history with warden remarks, and Hostel Staff Directory.
-* **Mess Portal:** Daily menu viewer and Mess Rebate requests with approval history and remarks.
+* **Hostel Hub:** Outstation Leave applications (with optional return date & reason), compact history cards opening detail sheets with verification badges & official query replies, and Hostel Staff Directory.
+* **Mess Portal:** Daily menu viewer and Mess Rebate requests with detail sheets, query replies, and approval history.
 * **Campus Notice Board:** Official institute announcements and circulars.
 * **Campus Calendar:** Monthly calendar with national holidays, institute holidays, and personal events.
 * **Institute Directory & Links:** Quick access to IIITG portals, campus intranet services (`172.16.0.x`), and government portals.
 
 ### Dedicated Official / Admin Console (`Stage 2`)
 * **Role-Based Admin Portal Login:** Role dropdown (`Dean`, `Registrar`, `Chief Warden`, `Hostel Warden`, `Caretaker`, `Mess Committee`, `Grievance Cell`, `SAC`, `IT Cell / Super Admin`) → dynamic personnel list from Firestore → credential verification.
-* **Separated `AdminShell`:** Role-scoped tabs with live KPI Overview dashboard, urgent grievance alert banner, and optional Student Preview mode.
-* **Operations Consoles:**
-  * *Hostel Leaves:* Search, status filters, 1-tap Call Parent, Approve/Reject with mandatory rejection remark.
+* **Separated `AdminShell`:** Role-scoped tabs with live clickable KPI Overview cards, clickable Role Permissions shortcuts, Online Form Portal Kill-Switches (`SUPER_ADMIN`), urgent grievance alert banner, and Student Preview mode.
+* **IIITG Student Directory (`Students` Tab):** Full searchable student directory for active officials; **Add, Edit, Verify, Delete, and Bulk CSV/XML Import** restricted strictly to `IT Cell / Super Admin` (`SUPER_ADMIN`).
+* **Operations Consoles & Request Detail Sheets:**
+  * *Compact Queues + Detailed Review Modal:* All Leave, Mess Rebate, and Grievance cards open a detail sheet displaying joined IIITG Student Profile context, verification action (`Verify Details`), official query thread (`Raise Query` + live Student Reply), and optional remarks/reasons for final decisions (`Approve` / `Reject` / `Resolve`).
   * *Mess Portal:* Weekly menu editor + Rebate approval queue with auto-calculated days count and approved CSV export/share.
-  * *Grievances:* Urgent/status filters, annex/domain scoping, status updates (`Pending` / `In Progress` / `Resolved`) with official resolution remarks.
   * *Notices, Calendar & Directories:* Official announcement publisher, global holiday manager, and campus/hostel directory editors.
   * *Super Admin & Audit Logs:* In-app official roster management (add/edit/deactivate/remove roles & scopes) and immutable `audit_logs` feed.
 
@@ -34,20 +35,21 @@ Official campus utility and student services Android application for **Indian In
 CampusConnectIIITG/
 ├── app/src/main/java/com/campusconnect/iiitg/
 │   ├── MainActivity.kt                  # App entry & Student vs Admin shell router
-│   ├── model/                           # Models.kt, AdminModels.kt (AdminRole, AdminProfile, AuditLogEntry)
+│   ├── model/                           # Models.kt, AdminModels.kt, CampusModels.kt (StudentProfile, PortalControls, Query)
 │   ├── domain/AcademicCalculators.kt    # Pure SPI/CPI & 75% attendance logic
-│   ├── data/repository/                 # Auth, Admin, Notice, Mess, Hostel, Grievance, Academics, Calendar, Directory
+│   ├── data/repository/                 # Auth, Admin, Student, PortalConfig, RequestDetail, Notice, Mess, Hostel, Grievance, Academics, Calendar, Directory
 │   ├── viewmodel/                       # StateFlow ViewModels (incl. AppSessionViewModel, AdminViewModel)
-│   ├── utils/                           # BiometricHelper, IntentUtils, DateUtils
+│   ├── utils/                           # BiometricHelper, IntentUtils, DateUtils, StudentBulkParser (CSV/XML)
 │   └── ui/
 │       ├── auth/                        # AuthGate, ManualLoginScreen, AdminLoginScreen
-│       ├── admin/                       # AdminShell + Dashboard, Leaves, Mess, Grievances, Notices, CampusData, TeamAndLogs
+│       ├── admin/                       # AdminShell + Dashboard, Leaves, Mess, Grievances, Students, Notices, CampusData, TeamAndLogs
 │       ├── dashboard/                   # Student DashboardScreen
-│       ├── components/                  # DirectoryContactCard, DirectorySection
+│       ├── profile/                     # StudentProfileScreen
+│       ├── components/                  # DirectoryContactCard, DirectorySection, RequestDetailDialog, PortalPausedBanner
 │       ├── academics/                   # AIStudyPlanner, GradeCalculator, CourseManager, AttendanceTab, PhoneDirectory
-│       ├── hostel/                      # HostelModule, AdminLeaveCard, HostelDirectory
-│       ├── mess/                        # MessModule, RebateHistoryCard
-│       ├── grievance/                   # GrievanceModule, GrievanceForm, GrievanceStatusList, GrievanceTicketCard
+│       ├── hostel/                      # HostelModule, HostelDirectory
+│       ├── mess/                        # MessModule
+│       ├── grievance/                   # GrievanceModule, GrievanceForm, GrievanceStatusList
 │       ├── notice/                      # NoticeBoardModule
 │       ├── calendar/                    # CalendarModule
 │       ├── links/                       # LinksModule

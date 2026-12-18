@@ -7,10 +7,15 @@ import com.campusconnect.iiitg.data.repository.CalendarRepository
 import com.campusconnect.iiitg.data.repository.MessDayMenu
 import com.campusconnect.iiitg.data.repository.MessRepository
 import com.campusconnect.iiitg.data.repository.NoticeRepository
+import com.campusconnect.iiitg.data.repository.PortalConfigRepository
+import com.campusconnect.iiitg.data.repository.RequestDetailRepository
+import com.campusconnect.iiitg.data.repository.StudentRepository
 import com.campusconnect.iiitg.model.AdminProfile
 import com.campusconnect.iiitg.model.AdminRole
 import com.campusconnect.iiitg.model.AuditLogEntry
 import com.campusconnect.iiitg.model.Notice
+import com.campusconnect.iiitg.model.PortalControls
+import com.campusconnect.iiitg.model.StudentProfile
 import com.google.firebase.Timestamp
 import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.Job
@@ -30,15 +35,24 @@ data class AdminDashboardUiState(
     val notices: List<Notice> = emptyList(),
     val calendarEvents: List<Map<String, Any>> = emptyList(),
     val officials: List<AdminProfile> = emptyList(),
+    val students: List<StudentProfile> = emptyList(),
+    val portalControls: PortalControls = PortalControls(),
     val auditLogs: List<AuditLogEntry> = emptyList(),
     val messMenu: MessDayMenu = MessDayMenu(),
     val isActionRunning: Boolean = false
 ) {
+    val studentByEmail: Map<String, StudentProfile>
+        get() = students.associateBy { it.email.trim().lowercase() }
+
     val pendingLeavesCount: Int
-        get() = leaves.count { (it["status"]?.toString() ?: "Pending") == "Pending" }
+        get() = leaves.count {
+            (it["status"]?.toString() ?: "Pending") in setOf("Pending", "Query Raised", "Query Replied")
+        }
 
     val pendingRebatesCount: Int
-        get() = rebates.count { (it["status"]?.toString() ?: "Pending") == "Pending" }
+        get() = rebates.count {
+            (it["status"]?.toString() ?: "Pending") in setOf("Pending", "Query Raised", "Query Replied")
+        }
 
     val openGrievancesCount: Int
         get() = grievances.count { (it["status"]?.toString() ?: "Pending") != "Resolved" }
@@ -54,22 +68,46 @@ class AdminViewModel(
     private val messRepository: MessRepository = MessRepository(),
     private val noticeRepository: NoticeRepository = NoticeRepository(),
     private val calendarRepository: CalendarRepository = CalendarRepository(),
+    private val studentRepository: StudentRepository = StudentRepository(),
+    private val portalConfigRepository: PortalConfigRepository = PortalConfigRepository(),
+    private val requestDetailRepository: RequestDetailRepository = RequestDetailRepository(),
     private val db: FirebaseFirestore = FirebaseFirestore.getInstance()
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(AdminDashboardUiState())
     val uiState: StateFlow<AdminDashboardUiState> = _uiState.asStateFlow()
 
+    private var rawLeavesCache: List<Map<String, Any>> = emptyList()
     private val jobs = mutableListOf<Job>()
 
     fun startObserving(profile: AdminProfile) {
         stopObserving()
 
+        jobs += viewModelScope.launch {
+            portalConfigRepository.observePortalControls().collect { controls ->
+                _uiState.value = _uiState.value.copy(portalControls = controls)
+            }
+        }
+
+        if (profile.canViewStudents) {
+            jobs += viewModelScope.launch {
+                studentRepository.observeAllStudents().collect { res ->
+                    val studentList = res.getOrDefault(emptyList())
+                    val byEmail = studentList.associateBy { it.email.trim().lowercase() }
+                    _uiState.value = _uiState.value.copy(
+                        students = studentList,
+                        leaves = filterLeavesForProfile(rawLeavesCache, profile, byEmail)
+                    )
+                }
+            }
+        }
+
         if (profile.canManageLeaves) {
             jobs += viewModelScope.launch {
                 observeCollection("leaves").collect { all ->
+                    rawLeavesCache = all
                     _uiState.value = _uiState.value.copy(
-                        leaves = filterLeavesForProfile(all, profile)
+                        leaves = filterLeavesForProfile(all, profile, _uiState.value.studentByEmail)
                     )
                 }
             }
@@ -341,17 +379,123 @@ class AdminViewModel(
         }
     }
 
+    fun saveStudent(student: StudentProfile, actor: AdminProfile, onDone: (String) -> Unit) {
+        _uiState.value = _uiState.value.copy(isActionRunning = true)
+        viewModelScope.launch {
+            studentRepository.upsertStudentByAdmin(student, actor)
+                .onSuccess {
+                    _uiState.value = _uiState.value.copy(isActionRunning = false)
+                    onDone("Saved ${student.displayLabel}")
+                }
+                .onFailure { err ->
+                    _uiState.value = _uiState.value.copy(isActionRunning = false)
+                    onDone(err.localizedMessage ?: "Failed to save student")
+                }
+        }
+    }
+
+    fun importStudents(
+        students: List<StudentProfile>,
+        sourceLabel: String,
+        actor: AdminProfile,
+        onDone: (String) -> Unit
+    ) {
+        _uiState.value = _uiState.value.copy(isActionRunning = true)
+        viewModelScope.launch {
+            studentRepository.importStudentsBulk(students, sourceLabel, actor)
+                .onSuccess { count ->
+                    _uiState.value = _uiState.value.copy(isActionRunning = false)
+                    onDone("Imported $count student profile(s)")
+                }
+                .onFailure { err ->
+                    _uiState.value = _uiState.value.copy(isActionRunning = false)
+                    onDone(err.localizedMessage ?: "Bulk import failed")
+                }
+        }
+    }
+
+    fun deleteStudent(email: String, actor: AdminProfile, onDone: (String) -> Unit) {
+        viewModelScope.launch {
+            studentRepository.deleteStudentByAdmin(email, actor)
+                .onSuccess { onDone("Removed $email") }
+                .onFailure { err -> onDone(err.localizedMessage ?: "Failed to remove student") }
+        }
+    }
+
+    fun updatePortalControls(controls: PortalControls, actor: AdminProfile, onDone: (String) -> Unit) {
+        _uiState.value = _uiState.value.copy(isActionRunning = true)
+        viewModelScope.launch {
+            portalConfigRepository.updatePortalControls(controls, actor)
+                .onSuccess {
+                    _uiState.value = _uiState.value.copy(isActionRunning = false)
+                    onDone("Portal form controls updated")
+                }
+                .onFailure { err ->
+                    _uiState.value = _uiState.value.copy(isActionRunning = false)
+                    onDone(err.localizedMessage ?: "Failed to update portal controls")
+                }
+        }
+    }
+
+    fun verifyRequest(
+        collectionName: String,
+        docId: String,
+        note: String,
+        actor: AdminProfile,
+        onDone: (String) -> Unit
+    ) {
+        _uiState.value = _uiState.value.copy(isActionRunning = true)
+        viewModelScope.launch {
+            requestDetailRepository.verifyRequest(collectionName, docId, note, actor)
+                .onSuccess {
+                    _uiState.value = _uiState.value.copy(isActionRunning = false)
+                    onDone("Request marked verified")
+                }
+                .onFailure { err ->
+                    _uiState.value = _uiState.value.copy(isActionRunning = false)
+                    onDone(err.localizedMessage ?: "Verification failed")
+                }
+        }
+    }
+
+    fun raiseRequestQuery(
+        collectionName: String,
+        docId: String,
+        fieldRef: String,
+        message: String,
+        actor: AdminProfile,
+        onDone: (String) -> Unit
+    ) {
+        _uiState.value = _uiState.value.copy(isActionRunning = true)
+        viewModelScope.launch {
+            requestDetailRepository.raiseAdminQuery(collectionName, docId, fieldRef, message, actor)
+                .onSuccess {
+                    _uiState.value = _uiState.value.copy(isActionRunning = false)
+                    onDone("Query sent to student")
+                }
+                .onFailure { err ->
+                    _uiState.value = _uiState.value.copy(isActionRunning = false)
+                    onDone(err.localizedMessage ?: "Failed to raise query")
+                }
+        }
+    }
+
     companion object {
-        fun filterLeavesForProfile(leaves: List<Map<String, Any>>, profile: AdminProfile): List<Map<String, Any>> {
+        fun filterLeavesForProfile(
+            leaves: List<Map<String, Any>>,
+            profile: AdminProfile,
+            studentByEmail: Map<String, StudentProfile> = emptyMap()
+        ): List<Map<String, Any>> {
             val scope = profile.scope.trim()
             if (scope.equals("ALL", ignoreCase = true) ||
                 profile.role in setOf(AdminRole.SUPER_ADMIN, AdminRole.DEAN, AdminRole.CHIEF_WARDEN)
             ) {
                 return leaves
             }
-            // Legacy leaves lack a hostel field; keep them visible until hostel is captured on student forms.
             return leaves.filter { item ->
-                val leaveHostel = item["hostel"]?.toString()?.trim().orEmpty()
+                val userEmail = item["userEmail"]?.toString()?.trim()?.lowercase().orEmpty()
+                val profileHostel = studentByEmail[userEmail]?.hostel?.trim().orEmpty()
+                val leaveHostel = item["hostel"]?.toString()?.trim().orEmpty().ifBlank { profileHostel }
                 leaveHostel.isEmpty() || leaveHostel.equals(scope, ignoreCase = true)
             }
         }

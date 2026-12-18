@@ -20,15 +20,12 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.ScrollableTabRow
 import androidx.compose.material3.Tab
@@ -43,7 +40,9 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -51,9 +50,19 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.campusconnect.iiitg.data.repository.PortalConfigRepository
+import com.campusconnect.iiitg.data.repository.RequestDetailRepository
+import com.campusconnect.iiitg.data.repository.StudentRepository
+import com.campusconnect.iiitg.model.PortalControls
+import com.campusconnect.iiitg.model.StudentProfile
+import com.campusconnect.iiitg.ui.components.LiveRequestDetailModal
+import com.campusconnect.iiitg.ui.components.PortalPausedBanner
+import com.campusconnect.iiitg.ui.components.RequestKind
+import com.campusconnect.iiitg.ui.components.RequestSummaryCard
+import com.campusconnect.iiitg.viewmodel.AdminViewModel
 import com.campusconnect.iiitg.viewmodel.MessViewModel
+import kotlinx.coroutines.launch
 import java.time.Instant.ofEpochMilli
 import java.time.ZoneId
 
@@ -70,7 +79,19 @@ fun MessModule(
     var selectedDay by remember { mutableStateOf("Monday") }
 
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val uiState by messViewModel.uiState.collectAsState()
+
+    val portalRepo = remember { PortalConfigRepository() }
+    val studentRepo = remember { StudentRepository() }
+    val detailRepo = remember { RequestDetailRepository() }
+
+    val portalControls by produceState(initialValue = PortalControls()) {
+        portalRepo.observePortalControls().collect { value = it }
+    }
+    val studentProfile by produceState<StudentProfile?>(initialValue = null, key1 = userEmail) {
+        studentRepo.observeStudentProfile(userEmail).collect { value = it }
+    }
 
     var rebateFrom by remember { mutableStateOf("") }
     var rebateTo by remember { mutableStateOf("") }
@@ -80,13 +101,16 @@ fun MessModule(
     var activeDateField by remember { mutableStateOf("from") }
     val datePickerState = rememberDatePickerState()
 
+    var selectedRebateDocId by remember { mutableStateOf<String?>(null) }
+    var isActionBusy by remember { mutableStateOf(false) }
+
     LaunchedEffect(selectedDay) {
         messViewModel.loadMenu(selectedDay)
     }
 
     LaunchedEffect(uiState.errorMessage) {
         uiState.errorMessage?.let { msg ->
-            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
             messViewModel.clearError()
         }
     }
@@ -114,6 +138,51 @@ fun MessModule(
             },
             dismissButton = { TextButton(onClick = { showDatePicker = false }) { Text("Cancel") } }
         ) { DatePicker(state = datePickerState) }
+    }
+
+    val selectedRebate = selectedRebateDocId?.let { id ->
+        uiState.rebateHistory.firstOrNull { it["docId"]?.toString() == id }
+    }
+    if (selectedRebate != null) {
+        val docId = selectedRebate["docId"]?.toString().orEmpty()
+        LiveRequestDetailModal(
+            kind = RequestKind.MESS_REBATE,
+            requestData = selectedRebate,
+            studentProfile = studentProfile,
+            isAdminView = false,
+            isBusy = isActionBusy,
+            onDismiss = { selectedRebateDocId = null },
+            onStudentReply = { reply ->
+                isActionBusy = true
+                scope.launch {
+                    detailRepo.replyToQueryAsStudent(
+                        collectionName = "mess_rebates",
+                        docId = docId,
+                        studentEmail = userEmail,
+                        studentName = studentProfile?.displayLabel ?: userEmail.substringBefore("@"),
+                        replyMessage = reply
+                    ).onSuccess {
+                        isActionBusy = false
+                        Toast.makeText(context, "Reply sent to Mess Administration", Toast.LENGTH_SHORT).show()
+                    }.onFailure { err ->
+                        isActionBusy = false
+                        Toast.makeText(context, err.localizedMessage ?: "Failed to send reply", Toast.LENGTH_LONG).show()
+                    }
+                }
+            },
+            onStudentWithdrawOrCancel = {
+                if (docId.isNotEmpty()) {
+                    messViewModel.cancelRebate(
+                        docId = docId,
+                        onSuccess = {
+                            selectedRebateDocId = null
+                            Toast.makeText(context, "Rebate Cancelled", Toast.LENGTH_SHORT).show()
+                        },
+                        onError = { err -> Toast.makeText(context, "Error: $err", Toast.LENGTH_SHORT).show() }
+                    )
+                }
+            }
+        )
     }
 
     Column(modifier = Modifier.padding(16.dp).fillMaxSize()) {
@@ -172,131 +241,115 @@ fun MessModule(
             }
             1 -> {
                 Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
-                    Text("Apply for Mess Rebate", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-                    Spacer(Modifier.height(16.dp))
+                    if (!portalControls.rebatesFormEnabled) {
+                        PortalPausedBanner("Mess Rebate Form Paused", portalControls.rebatesClosedMessage)
+                    } else {
+                        Text("Apply for Mess Rebate", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                        Spacer(Modifier.height(16.dp))
 
-                    Box(modifier = Modifier.fillMaxWidth()) {
-                        OutlinedTextField(
-                            value = rebateFrom,
-                            onValueChange = { },
-                            label = { Text("From Date") },
-                            readOnly = true,
-                            modifier = Modifier.fillMaxWidth(),
-                            trailingIcon = {
-                                IconButton(onClick = { activeDateField = "from"; showDatePicker = true }) {
-                                    Icon(Icons.Default.DateRange, "Select From Date")
+                        Box(modifier = Modifier.fillMaxWidth()) {
+                            OutlinedTextField(
+                                value = rebateFrom,
+                                onValueChange = { },
+                                label = { Text("From Date") },
+                                readOnly = true,
+                                modifier = Modifier.fillMaxWidth(),
+                                trailingIcon = {
+                                    IconButton(onClick = { activeDateField = "from"; showDatePicker = true }) {
+                                        Icon(Icons.Default.DateRange, "Select From Date")
+                                    }
                                 }
-                            }
-                        )
-                        Box(
-                            modifier = Modifier.matchParentSize().clickable {
-                                activeDateField = "from"
-                                showDatePicker = true
-                            }
-                        )
-                    }
-
-                    Spacer(Modifier.height(12.dp))
-
-                    Box(modifier = Modifier.fillMaxWidth()) {
-                        OutlinedTextField(
-                            value = rebateTo,
-                            onValueChange = { },
-                            label = { Text("To Date") },
-                            readOnly = true,
-                            modifier = Modifier.fillMaxWidth(),
-                            trailingIcon = {
-                                IconButton(onClick = { activeDateField = "to"; showDatePicker = true }) {
-                                    Icon(Icons.Default.DateRange, "Select To Date")
+                            )
+                            Box(
+                                modifier = Modifier.matchParentSize().clickable {
+                                    activeDateField = "from"
+                                    showDatePicker = true
                                 }
+                            )
+                        }
+
+                        Spacer(Modifier.height(12.dp))
+
+                        Box(modifier = Modifier.fillMaxWidth()) {
+                            OutlinedTextField(
+                                value = rebateTo,
+                                onValueChange = { },
+                                label = { Text("To Date") },
+                                readOnly = true,
+                                modifier = Modifier.fillMaxWidth(),
+                                trailingIcon = {
+                                    IconButton(onClick = { activeDateField = "to"; showDatePicker = true }) {
+                                        Icon(Icons.Default.DateRange, "Select To Date")
+                                    }
+                                }
+                            )
+                            Box(
+                                modifier = Modifier.matchParentSize().clickable {
+                                    activeDateField = "to"
+                                    showDatePicker = true
+                                }
+                            )
+                        }
+
+                        Spacer(Modifier.height(12.dp))
+                        OutlinedTextField(value = rebateReason, onValueChange = { rebateReason = it }, label = { Text("Reason") }, modifier = Modifier.fillMaxWidth())
+
+                        Button(onClick = {
+                            if (rebateFrom.isEmpty() || rebateTo.isEmpty()) {
+                                Toast.makeText(context, "Select dates", Toast.LENGTH_SHORT).show()
+                                return@Button
                             }
-                        )
-                        Box(
-                            modifier = Modifier.matchParentSize().clickable {
-                                activeDateField = "to"
-                                showDatePicker = true
+                            if (rebateFrom > rebateTo) {
+                                Toast.makeText(context, "Error: 'From' date cannot be after 'To' date", Toast.LENGTH_LONG).show()
+                                return@Button
                             }
-                        )
+
+                            messViewModel.submitRebate(
+                                from = rebateFrom,
+                                to = rebateTo,
+                                reason = rebateReason,
+                                userEmail = userEmail,
+                                onSuccess = {
+                                    Toast.makeText(context, "Submitted!", Toast.LENGTH_SHORT).show()
+                                    rebateFrom = ""; rebateTo = ""; rebateReason = ""
+                                },
+                                onError = { err ->
+                                    Toast.makeText(context, err, Toast.LENGTH_LONG).show()
+                                }
+                            )
+                        }, modifier = Modifier.fillMaxWidth().padding(top = 24.dp).height(56.dp)) { Text("Submit Rebate Request") }
                     }
-
-                    Spacer(Modifier.height(12.dp))
-                    OutlinedTextField(value = rebateReason, onValueChange = { rebateReason = it }, label = { Text("Reason") }, modifier = Modifier.fillMaxWidth())
-
-                    Button(onClick = {
-                        if (rebateFrom.isEmpty() || rebateTo.isEmpty()) {
-                            Toast.makeText(context, "Select dates", Toast.LENGTH_SHORT).show()
-                            return@Button
-                        }
-                        if (rebateFrom > rebateTo) {
-                            Toast.makeText(context, "Error: 'From' date cannot be after 'To' date", Toast.LENGTH_LONG).show()
-                            return@Button
-                        }
-
-                        messViewModel.submitRebate(rebateFrom, rebateTo, rebateReason, userEmail) {
-                            Toast.makeText(context, "Submitted!", Toast.LENGTH_SHORT).show()
-                            rebateFrom = ""; rebateTo = ""; rebateReason = ""
-                        }
-                    }, modifier = Modifier.fillMaxWidth().padding(top = 24.dp).height(56.dp)) { Text("Submit Rebate Request") }
                 }
             }
             2 -> {
                 if (uiState.rebateHistory.isEmpty()) {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("No history found") }
                 } else {
-                    LazyColumn {
-                        items(uiState.rebateHistory) { rebate ->
-                            RebateHistoryCard(rebate, isAdmin, messViewModel)
+                    LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(uiState.rebateHistory, key = { it["docId"]?.toString() ?: it.hashCode().toString() }) { rebate ->
+                            val status = rebate["status"]?.toString() ?: "Pending"
+                            val docId = rebate["docId"]?.toString().orEmpty()
+                            val from = rebate["from"]?.toString().orEmpty()
+                            val to = rebate["to"]?.toString().orEmpty()
+                            val daysCount = AdminViewModel.computeRebateDays(from, to)
+                            val title = "$from to $to" + (if (daysCount != null) " ($daysCount days)" else "")
+                            val meta = if (status == "Query Raised") {
+                                "Official query raised — tap to view & reply"
+                            } else {
+                                "Tap for full details, remarks & queries"
+                            }
+
+                            RequestSummaryCard(
+                                title = title,
+                                subtitle = "Reason: ${rebate["reason"]?.toString().orEmpty().ifBlank { "-" }}",
+                                metaLine = meta,
+                                status = status,
+                                isVerified = rebate["isVerified"] as? Boolean ?: false,
+                                hasOpenQuery = rebate["hasOpenQuery"] as? Boolean ?: false,
+                                onClick = { selectedRebateDocId = docId }
+                            )
                         }
                     }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-fun RebateHistoryCard(rebate: Map<String, Any>, isAdmin: Boolean, messViewModel: MessViewModel) {
-    val context = LocalContext.current
-    val status = rebate["status"]?.toString() ?: "Pending"
-    val docId = rebate["docId"]?.toString() ?: ""
-    val color = when (status) {
-        "Approved" -> Color(0xFF4CAF50)
-        "Rejected" -> Color.Red
-        else -> Color(0xFFFFA500)
-    }
-
-    Card(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-        colors = CardDefaults.cardColors(containerColor = color.copy(alpha = 0.05f))
-    ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("${rebate["from"]} to ${rebate["to"]}", fontWeight = FontWeight.Bold)
-                Text(status.uppercase(), color = color, fontWeight = FontWeight.Bold, fontSize = 10.sp)
-            }
-            Text("Reason: ${rebate["reason"]}", fontSize = 12.sp)
-            val remark = rebate["adminRemark"]?.toString().orEmpty()
-            if (remark.isNotBlank()) {
-                Text("Remark: $remark", fontSize = 12.sp, color = MaterialTheme.colorScheme.primary)
-            }
-            if (isAdmin) Text("By: ${rebate["userEmail"]}", fontSize = 10.sp, color = Color.Gray)
-
-            if (isAdmin && status == "Pending") {
-                Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = { if (docId.isNotEmpty()) messViewModel.updateRebateStatus(docId, "Approved") }, modifier = Modifier.weight(1f)) { Text("Approve") }
-                    OutlinedButton(onClick = { if (docId.isNotEmpty()) messViewModel.updateRebateStatus(docId, "Rejected") }, modifier = Modifier.weight(1f)) { Text("Reject") }
-                }
-            } else if (!isAdmin && status == "Pending") {
-                TextButton(onClick = {
-                    if (docId.isNotEmpty()) {
-                        messViewModel.cancelRebate(
-                            docId = docId,
-                            onSuccess = { Toast.makeText(context, "Rebate Cancelled", Toast.LENGTH_SHORT).show() },
-                            onError = { err -> Toast.makeText(context, "Error: $err", Toast.LENGTH_SHORT).show() }
-                        )
-                    }
-                }) {
-                    Text("Cancel Request", color = Color.Red)
                 }
             }
         }

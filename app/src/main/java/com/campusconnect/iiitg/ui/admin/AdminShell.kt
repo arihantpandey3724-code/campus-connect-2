@@ -45,6 +45,7 @@ enum class AdminSectionTab(val title: String) {
     LEAVES("Leaves"),
     MESS("Mess"),
     GRIEVANCES("Grievances"),
+    STUDENTS("Students"),
     NOTICES("Notices"),
     CAMPUS_DATA("Campus Data"),
     TEAM_LOGS("Team & Logs")
@@ -67,6 +68,7 @@ fun AdminShell(
             if (adminProfile.canManageLeaves) add(AdminSectionTab.LEAVES)
             if (adminProfile.canManageMess) add(AdminSectionTab.MESS)
             if (adminProfile.canManageGrievances) add(AdminSectionTab.GRIEVANCES)
+            if (adminProfile.canViewStudents) add(AdminSectionTab.STUDENTS)
             if (adminProfile.canManageNotices) add(AdminSectionTab.NOTICES)
             if (adminProfile.canManageCampusData) add(AdminSectionTab.CAMPUS_DATA)
             if (adminProfile.canManageAdmins || adminProfile.canViewAuditLogs) add(AdminSectionTab.TEAM_LOGS)
@@ -173,6 +175,7 @@ fun AdminShell(
                 AdminSectionTab.OVERVIEW -> AdminDashboardTab(
                     profile = adminProfile,
                     uiState = uiState,
+                    adminViewModel = adminViewModel,
                     onNavigateTab = { target ->
                         if (target in availableTabs) activeTab = target
                     }
@@ -180,6 +183,7 @@ fun AdminShell(
                 AdminSectionTab.LEAVES -> AdminLeavesTab(adminProfile, uiState, adminViewModel)
                 AdminSectionTab.MESS -> AdminMessTab(adminProfile, uiState, adminViewModel)
                 AdminSectionTab.GRIEVANCES -> AdminGrievancesTab(adminProfile, uiState, adminViewModel)
+                AdminSectionTab.STUDENTS -> AdminStudentsTab(adminProfile, uiState, adminViewModel)
                 AdminSectionTab.NOTICES -> AdminNoticesTab(adminProfile, uiState, adminViewModel)
                 AdminSectionTab.CAMPUS_DATA -> AdminCampusDataTab(adminProfile, uiState, adminViewModel)
                 AdminSectionTab.TEAM_LOGS -> AdminTeamAndLogsTab(adminProfile, uiState, adminViewModel)

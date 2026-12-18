@@ -1,9 +1,6 @@
 package com.campusconnect.iiitg.ui.grievance
 
 import android.widget.Toast
-import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,18 +15,13 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuBox
@@ -40,7 +32,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.ScrollableTabRow
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -48,7 +39,9 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -58,8 +51,18 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.campusconnect.iiitg.data.repository.PortalConfigRepository
+import com.campusconnect.iiitg.data.repository.RequestDetailRepository
+import com.campusconnect.iiitg.data.repository.StudentRepository
+import com.campusconnect.iiitg.model.PortalControls
+import com.campusconnect.iiitg.model.StudentProfile
+import com.campusconnect.iiitg.ui.components.LiveRequestDetailModal
+import com.campusconnect.iiitg.ui.components.PortalPausedBanner
+import com.campusconnect.iiitg.ui.components.RequestKind
+import com.campusconnect.iiitg.ui.components.RequestSummaryCard
 import com.campusconnect.iiitg.utils.safeEmailMultiple
 import com.campusconnect.iiitg.viewmodel.GrievanceViewModel
+import kotlinx.coroutines.launch
 
 @Composable
 fun GrievanceModule(
@@ -69,8 +72,12 @@ fun GrievanceModule(
     grievanceViewModel: GrievanceViewModel = viewModel()
 ) {
     var activeSubTab by remember { mutableStateOf("Boy's Hostel") }
+    val portalRepo = remember { PortalConfigRepository() }
+    val portalControls by produceState(initialValue = PortalControls()) {
+        portalRepo.observePortalControls().collect { value = it }
+    }
 
-    BackHandler(enabled = activeSubTab != "Boy's Hostel") { activeSubTab = "Boy's Hostel" }
+    androidx.activity.compose.BackHandler(enabled = activeSubTab != "Boy's Hostel") { activeSubTab = "Boy's Hostel" }
 
     Column(modifier = Modifier.padding(16.dp).fillMaxSize()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -89,6 +96,8 @@ fun GrievanceModule(
 
         if (activeSubTab == "Status") {
             GrievanceStatusList(grievanceViewModel, userEmail, isAdminUser)
+        } else if (!portalControls.grievancesFormEnabled) {
+            PortalPausedBanner("Grievance Form Paused", portalControls.grievancesClosedMessage)
         } else {
             GrievanceForm(activeSubTab, grievanceViewModel, userEmail)
         }
@@ -97,11 +106,54 @@ fun GrievanceModule(
 
 @Composable
 fun GrievanceStatusList(grievanceViewModel: GrievanceViewModel, currentUserEmail: String, isAdmin: Boolean) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val uiState by grievanceViewModel.uiState.collectAsState()
+    val studentRepo = remember { StudentRepository() }
+    val detailRepo = remember { RequestDetailRepository() }
+
+    val studentProfile by produceState<StudentProfile?>(initialValue = null, key1 = currentUserEmail) {
+        studentRepo.observeStudentProfile(currentUserEmail).collect { value = it }
+    }
+    var selectedTicketDocId by remember { mutableStateOf<String?>(null) }
+    var isActionBusy by remember { mutableStateOf(false) }
 
     DisposableEffect(currentUserEmail, isAdmin) {
         grievanceViewModel.startObserving(isAdmin, currentUserEmail)
         onDispose { grievanceViewModel.stopObserving() }
+    }
+
+    val selectedTicket = selectedTicketDocId?.let { id ->
+        uiState.grievances.firstOrNull { it["docId"]?.toString() == id }
+    }
+    if (selectedTicket != null) {
+        val docId = selectedTicket["docId"]?.toString().orEmpty()
+        LiveRequestDetailModal(
+            kind = RequestKind.GRIEVANCE,
+            requestData = selectedTicket,
+            studentProfile = studentProfile,
+            isAdminView = false,
+            isBusy = isActionBusy,
+            onDismiss = { selectedTicketDocId = null },
+            onStudentReply = { reply ->
+                isActionBusy = true
+                scope.launch {
+                    detailRepo.replyToQueryAsStudent(
+                        collectionName = "all_grievances",
+                        docId = docId,
+                        studentEmail = currentUserEmail,
+                        studentName = studentProfile?.displayLabel ?: currentUserEmail.substringBefore("@"),
+                        replyMessage = reply
+                    ).onSuccess {
+                        isActionBusy = false
+                        Toast.makeText(context, "Reply sent to Grievance Cell", Toast.LENGTH_SHORT).show()
+                    }.onFailure { err ->
+                        isActionBusy = false
+                        Toast.makeText(context, err.localizedMessage ?: "Failed to send reply", Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
+        )
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
@@ -118,9 +170,26 @@ fun GrievanceStatusList(grievanceViewModel: GrievanceViewModel, currentUserEmail
                 Text("No grievances submitted yet.", color = Color.Gray)
             }
         } else {
-            LazyColumn {
-                items(uiState.grievances) { data ->
-                    GrievanceTicketCard(data, isAdmin, grievanceViewModel)
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(uiState.grievances, key = { it["docId"]?.toString() ?: it.hashCode().toString() }) { data ->
+                    val docId = data["docId"]?.toString().orEmpty()
+                    val status = data["status"]?.toString() ?: "Pending"
+                    val isUrgent = data["isUrgent"] as? Boolean ?: false
+                    val meta = if (status == "Query Raised") {
+                        "Official query raised — tap to view & reply"
+                    } else {
+                        "Tap for full details, remarks & queries"
+                    }
+                    RequestSummaryCard(
+                        title = "${data["category"]} - ${data["problemType"]}",
+                        subtitle = "${data["location"]} (${data["annex"]})",
+                        metaLine = meta,
+                        status = status,
+                        isVerified = data["isVerified"] as? Boolean ?: false,
+                        hasOpenQuery = data["hasOpenQuery"] as? Boolean ?: false,
+                        isUrgent = isUrgent,
+                        onClick = { selectedTicketDocId = docId }
+                    )
                 }
             }
         }
@@ -286,99 +355,6 @@ fun GrievanceForm(category: String, grievanceViewModel: GrievanceViewModel, emai
         ) {
             if (uiState.isSubmitting) CircularProgressIndicator(color = Color.White, modifier = Modifier.size(24.dp))
             else Text("Submit Grievance")
-        }
-    }
-}
-
-@Composable
-fun GrievanceTicketCard(data: Map<String, Any>, isAdmin: Boolean, grievanceViewModel: GrievanceViewModel) {
-    val docId = data["docId"] as? String ?: ""
-    val currentStatus = data["status"] as? String ?: "Pending"
-
-    val isUrgent = data["isUrgent"] as? Boolean ?: false
-    val urgencyReason = data["urgencyReason"] as? String ?: ""
-
-    var showStatusMenu by remember { mutableStateOf(false) }
-
-    Card(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
-        elevation = CardDefaults.cardElevation(if (isUrgent) 8.dp else 2.dp),
-        border = if (isUrgent) BorderStroke(2.dp, Color.Red) else null
-    ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            if (isUrgent) {
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 8.dp)) {
-                    Icon(Icons.Default.Warning, contentDescription = null, tint = Color.Red, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text(
-                        text = "PRIORITY: $urgencyReason",
-                        color = Color.Red,
-                        fontWeight = FontWeight.Black,
-                        fontSize = 12.sp
-                    )
-                }
-            }
-
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("${data["category"]} - ${data["problemType"]}", fontWeight = FontWeight.Bold)
-                    Text("Loc: ${data["location"]} (${data["annex"]})", style = MaterialTheme.typography.bodySmall)
-                }
-
-                val badgeColor = when (currentStatus) {
-                    "Resolved" -> Color(0xFF4CAF50)
-                    "In Progress" -> Color(0xFF2196F3)
-                    else -> Color(0xFFFFA500)
-                }
-
-                Surface(
-                    color = badgeColor.copy(alpha = 0.2f),
-                    shape = RoundedCornerShape(4.dp),
-                    modifier = Modifier.clickable(enabled = isAdmin) { showStatusMenu = true }
-                ) {
-                    Text(
-                        text = currentStatus.uppercase(),
-                        color = badgeColor,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Black
-                    )
-                }
-            }
-
-            Text(
-                text = data["description"].toString(),
-                modifier = Modifier.padding(vertical = 12.dp),
-                style = MaterialTheme.typography.bodyMedium
-            )
-
-            val remark = data["adminRemark"]?.toString().orEmpty()
-            if (remark.isNotBlank()) {
-                Text(
-                    text = "Official Remark: $remark",
-                    fontSize = 12.sp,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.padding(bottom = 6.dp)
-                )
-            }
-
-            if (isAdmin) {
-                Text("Filed by: ${data["userEmail"]}", fontSize = 10.sp, color = Color.Gray)
-
-                DropdownMenu(expanded = showStatusMenu, onDismissRequest = { showStatusMenu = false }) {
-                    listOf("Pending", "In Progress", "Resolved").forEach { status ->
-                        DropdownMenuItem(
-                            text = { Text(status) },
-                            onClick = {
-                                if (docId.isNotEmpty()) {
-                                    grievanceViewModel.updateStatus(docId, status)
-                                }
-                                showStatusMenu = false
-                            }
-                        )
-                    }
-                }
-            }
         }
     }
 }

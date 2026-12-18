@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -19,22 +20,17 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.ScrollableTabRow
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -50,6 +46,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.campusconnect.iiitg.model.AdminProfile
+import com.campusconnect.iiitg.ui.components.LiveRequestDetailModal
+import com.campusconnect.iiitg.ui.components.RequestKind
+import com.campusconnect.iiitg.ui.components.RequestSummaryCard
 import com.campusconnect.iiitg.utils.safeShareText
 import com.campusconnect.iiitg.viewmodel.AdminDashboardUiState
 import com.campusconnect.iiitg.viewmodel.AdminViewModel
@@ -65,52 +64,43 @@ fun AdminMessTab(
     val days = listOf("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
     var selectedDay by remember { mutableStateOf("Monday") }
 
-    var statusFilter by remember { mutableStateOf("Pending") }
+    var statusFilter by remember { mutableStateOf("Actionable") }
     var searchQuery by remember { mutableStateOf("") }
-    var pendingDecisionDoc by remember { mutableStateOf<Pair<String, String>?>(null) }
-    var remarkText by remember { mutableStateOf("") }
+    var selectedRebateDocId by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(selectedDay) {
         adminViewModel.loadMenu(selectedDay)
     }
 
-    if (pendingDecisionDoc != null) {
-        val (docId, targetStatus) = pendingDecisionDoc!!
-        val isReject = targetStatus == "Rejected"
-        AlertDialog(
-            onDismissRequest = { pendingDecisionDoc = null },
-            title = { Text("${if (isReject) "Reject" else "Approve"} Mess Rebate") },
-            text = {
-                Column {
-                    Text(
-                        text = if (isReject) "Enter reason for rejecting this rebate:" else "Optional remark for student:",
-                        fontSize = 13.sp
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    OutlinedTextField(
-                        value = remarkText,
-                        onValueChange = { remarkText = it },
-                        label = { Text(if (isReject) "Reason (Required)" else "Remark (Optional)") },
-                        modifier = Modifier.fillMaxWidth(),
-                        minLines = 2
-                    )
+    val selectedRebate = selectedRebateDocId?.let { id ->
+        uiState.rebates.firstOrNull { it["docId"]?.toString() == id }
+    }
+
+    if (selectedRebate != null) {
+        val docId = selectedRebate["docId"]?.toString().orEmpty()
+        val email = selectedRebate["userEmail"]?.toString()?.trim()?.lowercase().orEmpty()
+        LiveRequestDetailModal(
+            kind = RequestKind.MESS_REBATE,
+            requestData = selectedRebate,
+            studentProfile = uiState.studentByEmail[email],
+            isAdminView = true,
+            isBusy = uiState.isActionRunning,
+            onDismiss = { selectedRebateDocId = null },
+            onVerify = { note ->
+                adminViewModel.verifyRequest("mess_rebates", docId, note, profile) { msg ->
+                    Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
                 }
             },
-            confirmButton = {
-                Button(onClick = {
-                    if (isReject && remarkText.isBlank()) {
-                        Toast.makeText(context, "Enter a reason for rejection", Toast.LENGTH_SHORT).show()
-                        return@Button
-                    }
-                    adminViewModel.decideRebate(docId, targetStatus, remarkText, profile) { msg ->
-                        Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
-                    }
-                    pendingDecisionDoc = null
-                    remarkText = ""
-                }) { Text("Confirm $targetStatus") }
+            onRaiseQuery = { topic, message ->
+                adminViewModel.raiseRequestQuery("mess_rebates", docId, topic, message, profile) { msg ->
+                    Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                }
             },
-            dismissButton = {
-                TextButton(onClick = { pendingDecisionDoc = null; remarkText = "" }) { Text("Cancel") }
+            onDecision = { newStatus, reason ->
+                adminViewModel.decideRebate(docId, newStatus, reason, profile) { msg ->
+                    Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                    if (msg.startsWith("Rebate ")) selectedRebateDocId = null
+                }
             }
         )
     }
@@ -126,7 +116,7 @@ fun AdminMessTab(
                 OutlinedTextField(
                     value = searchQuery,
                     onValueChange = { searchQuery = it },
-                    placeholder = { Text("Search student email or reason...") },
+                    placeholder = { Text("Search name, roll no, email, reason...") },
                     leadingIcon = { Icon(Icons.Default.Search, null) },
                     modifier = Modifier.weight(1f),
                     singleLine = true,
@@ -145,8 +135,8 @@ fun AdminMessTab(
 
             Spacer(Modifier.height(8.dp))
 
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("Pending", "Approved", "Rejected", "All").forEach { status ->
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(listOf("Actionable", "Pending", "Query Raised", "Query Replied", "Approved", "Rejected", "All")) { status ->
                     FilterChip(
                         selected = statusFilter == status,
                         onClick = { statusFilter = status },
@@ -159,10 +149,19 @@ fun AdminMessTab(
 
             val filtered = uiState.rebates.filter { rebate ->
                 val status = rebate["status"]?.toString() ?: "Pending"
-                val matchesStatus = statusFilter == "All" || status == statusFilter
-                val textMatch = searchQuery.isBlank() ||
-                    rebate["userEmail"]?.toString().orEmpty().contains(searchQuery, ignoreCase = true) ||
-                    rebate["reason"]?.toString().orEmpty().contains(searchQuery, ignoreCase = true)
+                val matchesStatus = when (statusFilter) {
+                    "Actionable" -> status in setOf("Pending", "Query Raised", "Query Replied")
+                    "All" -> true
+                    else -> status == statusFilter
+                }
+                val email = rebate["userEmail"]?.toString()?.trim()?.lowercase().orEmpty()
+                val student = uiState.studentByEmail[email]
+                val q = searchQuery.trim()
+                val textMatch = q.isBlank() ||
+                    email.contains(q, ignoreCase = true) ||
+                    rebate["reason"]?.toString().orEmpty().contains(q, ignoreCase = true) ||
+                    (student?.fullName?.contains(q, ignoreCase = true) == true) ||
+                    (student?.rollNumber?.contains(q, ignoreCase = true) == true)
                 matchesStatus && textMatch
             }
 
@@ -172,66 +171,30 @@ fun AdminMessTab(
                 }
             } else {
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(filtered) { rebate ->
+                    items(filtered, key = { it["docId"]?.toString() ?: it.hashCode().toString() }) { rebate ->
                         val status = rebate["status"]?.toString() ?: "Pending"
                         val docId = rebate["docId"]?.toString().orEmpty()
                         val from = rebate["from"]?.toString().orEmpty()
                         val to = rebate["to"]?.toString().orEmpty()
                         val daysCount = AdminViewModel.computeRebateDays(from, to)
-                        val remark = rebate["adminRemark"]?.toString().orEmpty()
-                        val reviewedBy = rebate["reviewedBy"]?.toString().orEmpty()
-
-                        val statusColor = when (status) {
-                            "Approved" -> Color(0xFF4CAF50)
-                            "Rejected" -> Color.Red
-                            else -> Color(0xFFFFA500)
+                        val email = rebate["userEmail"]?.toString()?.trim()?.lowercase().orEmpty()
+                        val student = uiState.studentByEmail[email]
+                        val title = "$from to $to" + (if (daysCount != null) " ($daysCount days)" else "")
+                        val subtitle = if (student != null) {
+                            "${student.displayLabel} (${student.rollNumber.ifBlank { email }}) • ${student.messPlan}"
+                        } else {
+                            "Applicant: $email"
                         }
 
-                        Card(
-                            modifier = Modifier.fillMaxWidth(),
-                            colors = CardDefaults.cardColors(containerColor = statusColor.copy(alpha = 0.05f))
-                        ) {
-                            Column(modifier = Modifier.padding(16.dp)) {
-                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                    Text(
-                                        text = "$from to $to" + (if (daysCount != null) " ($daysCount days)" else ""),
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                    Surface(color = statusColor.copy(alpha = 0.2f), shape = RoundedCornerShape(4.dp)) {
-                                        Text(
-                                            text = status.uppercase(),
-                                            color = statusColor,
-                                            fontWeight = FontWeight.Bold,
-                                            fontSize = 10.sp,
-                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-                                        )
-                                    }
-                                }
-                                Text("Student: ${rebate["userEmail"]}", fontSize = 12.sp, color = Color.DarkGray)
-                                Text("Reason: ${rebate["reason"]}", fontSize = 12.sp)
-                                if (remark.isNotBlank()) {
-                                    Text("Remark: $remark", fontSize = 12.sp, color = MaterialTheme.colorScheme.primary)
-                                }
-                                if (reviewedBy.isNotBlank()) {
-                                    Text("Reviewed by: $reviewedBy", fontSize = 11.sp, color = Color.Gray)
-                                }
-
-                                if (status == "Pending" && docId.isNotEmpty()) {
-                                    Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        Button(
-                                            onClick = { pendingDecisionDoc = docId to "Approved" },
-                                            modifier = Modifier.weight(1f),
-                                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF4CAF50))
-                                        ) { Text("Approve") }
-                                        OutlinedButton(
-                                            onClick = { pendingDecisionDoc = docId to "Rejected" },
-                                            modifier = Modifier.weight(1f),
-                                            colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.Red)
-                                        ) { Text("Reject") }
-                                    }
-                                }
-                            }
-                        }
+                        RequestSummaryCard(
+                            title = title,
+                            subtitle = subtitle,
+                            metaLine = "Reason: ${rebate["reason"]?.toString().orEmpty().ifBlank { "-" }} • Tap for details",
+                            status = status,
+                            isVerified = rebate["isVerified"] as? Boolean ?: false,
+                            hasOpenQuery = rebate["hasOpenQuery"] as? Boolean ?: false,
+                            onClick = { selectedRebateDocId = docId }
+                        )
                     }
                 }
             }

@@ -33,14 +33,18 @@ class HostelRepository(
     suspend fun submitLeave(
         destination: String,
         departureDate: String,
+        returnDate: String = "",
+        reason: String = "",
         parentContact: String,
         userEmail: String
     ): Result<Unit> = runCatching {
         val leave = hashMapOf<String, Any>(
-            "destination" to destination,
-            "departureDate" to departureDate,
-            "parentContact" to parentContact,
-            "userEmail" to userEmail,
+            "destination" to destination.trim(),
+            "departureDate" to departureDate.trim(),
+            "returnDate" to returnDate.trim(),
+            "reason" to reason.trim(),
+            "parentContact" to parentContact.trim(),
+            "userEmail" to userEmail.trim().lowercase(),
             "status" to "Pending",
             "timestamp" to Timestamp.now()
         )

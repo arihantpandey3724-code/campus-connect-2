@@ -114,6 +114,15 @@ data class AdminProfile(
     val canManageAdmins: Boolean
         get() = role == AdminRole.SUPER_ADMIN
 
+    val canManageStudents: Boolean
+        get() = role == AdminRole.SUPER_ADMIN
+
+    val canViewStudents: Boolean
+        get() = isActive
+
+    val canManagePortalControls: Boolean
+        get() = role == AdminRole.SUPER_ADMIN
+
     val canViewAuditLogs: Boolean
         get() = role in setOf(
             AdminRole.SUPER_ADMIN,

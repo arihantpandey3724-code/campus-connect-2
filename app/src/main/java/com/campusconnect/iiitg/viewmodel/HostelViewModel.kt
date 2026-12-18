@@ -50,13 +50,17 @@ class HostelViewModel(
     fun submitLeave(
         destination: String,
         departureDate: String,
+        returnDate: String = "",
+        reason: String = "",
         parentContact: String,
         userEmail: String,
-        onSuccess: () -> Unit
+        onSuccess: () -> Unit,
+        onError: (String) -> Unit = { msg -> _uiState.value = _uiState.value.copy(errorMessage = msg) }
     ) {
         viewModelScope.launch {
-            repository.submitLeave(destination, departureDate, parentContact, userEmail)
+            repository.submitLeave(destination, departureDate, returnDate, reason, parentContact, userEmail)
                 .onSuccess { onSuccess() }
+                .onFailure { err -> onError(err.localizedMessage ?: "Failed to submit leave request") }
         }
     }
 

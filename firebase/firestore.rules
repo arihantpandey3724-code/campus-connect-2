@@ -24,6 +24,47 @@ rules_version = '2';
 //         Stage 5 will gate reads behind `@iiitg.ac.in` authentication.
 //         Create/update restricted to SUPER_ADMIN; delete restricted to SUPER_ADMIN (cannot delete self).
 //
+// Collection: app_config
+// Document ID: portal_controls
+// Fields:
+//   - leavesFormEnabled: bool (required)
+//   - leavesClosedMessage: string (required, 0..500 chars)
+//   - rebatesFormEnabled: bool (required)
+//   - rebatesClosedMessage: string (required, 0..500 chars)
+//   - grievancesFormEnabled: bool (required)
+//   - grievancesClosedMessage: string (required, 0..500 chars)
+//   - updatedBy: string (required, valid email matching authEmail())
+//   - updatedAt: timestamp (required, recent timestamp)
+// Access: Campus users read; SUPER_ADMIN create/update; delete denied.
+//
+// Collection: students
+// Document ID: {email} (lowercase verified email string matching data.email)
+// Fields:
+//   - email: string (required, valid email matching lowercase doc ID, immutable)
+//   - rollNumber: string (required, 0..30 chars; immutable for student once verified)
+//   - fullName: string (required, 0..120 chars)
+//   - programme: string (required, 0..60 chars; immutable for student once verified)
+//   - department: string (required, 0..120 chars; immutable for student once verified)
+//   - batchYear: string (required, 0..30 chars; immutable for student once verified)
+//   - semester: string (required, 0..30 chars)
+//   - gender: string (required, 0..30 chars)
+//   - hostel: string (required, 0..60 chars; immutable for student once verified)
+//   - roomNumber: string (required, 0..30 chars; immutable for student once verified)
+//   - messPlan: string (required, 0..30 chars)
+//   - studentPhone: string (required, 0..30 chars)
+//   - parentName: string (required, 0..120 chars)
+//   - parentRelation: string (required, 0..30 chars)
+//   - parentPhone: string (required, 0..30 chars)
+//   - emergencyContact: string (required, 0..30 chars)
+//   - bloodGroup: string (required, 0..30 chars)
+//   - homeAddress: string (required, 0..300 chars)
+//   - isVerified: bool (required; false on student create, immutable for student update)
+//   - verifiedBy: string (required, 0..254 chars; '' on student create, immutable for student update)
+//   - isActive: bool (required; true on student create, immutable for student update)
+//   - updatedAt: timestamp (required, recent on create/update)
+// Access: Active admins or profile owner read; SUPER_ADMIN or owner (restricted) create/update;
+//         only SUPER_ADMIN can verify, import, or delete student profiles.
+//
 // Collection: audit_logs
 // Document ID: auto-generated
 // Fields:
@@ -40,19 +81,20 @@ rules_version = '2';
 // Collection: all_grievances
 // Document ID: auto-generated
 // Fields:
-//   - category: string (required, enum: "Boy's Hostel", "Girl's Hostel", "Academic Block", "SAC", "Others")
-//   - annex: string (required, enum: "Annex-1", "Annex-2A", "Annex-2B", "Old Boy's Hostel", "Girl's Hostel", "Campus")
-//   - problemType: string (required, 1..60 chars)
-//   - location: string (required, 0..100 chars; empty string allowed for "Others" category)
-//   - description: string (required, 1..2000 chars)
+//   - category: string (required, enum: "Boy's Hostel", "Girl's Hostel", "Academic Block", "SAC", "Others", immutable)
+//   - annex: string (required, enum: "Annex-1", "Annex-2A", "Annex-2B", "Old Boy's Hostel", "Girl's Hostel", "Campus", immutable)
+//   - problemType: string (required, 1..60 chars, immutable)
+//   - location: string (required, 0..100 chars; empty string allowed for "Others" category, immutable)
+//   - description: string (required, 1..2000 chars, immutable)
 //   - userEmail: string (required, valid email matching authEmail(), immutable)
-//   - status: string (required, enum: "Pending", "In Progress", "Resolved"; must be "Pending" on create)
+//   - status: string (required, enum: "Pending", "Query Raised", "Query Replied", "In Progress", "Resolved"; "Pending" on create)
 //   - isUrgent: bool (required, immutable)
 //   - urgencyReason: string (required, enum: "Student Flagged", "Safety Keyword Detected", "High Frequency Issue", "Normal", immutable)
 //   - timestamp: timestamp (required, recent on create, immutable)
-//   - adminRemark: string (optional on admin update, 0..500 chars)
-//   - reviewedBy: string (optional on admin update, matches authEmail())
-//   - reviewedAt: timestamp (optional on admin update, recent timestamp)
+//   - adminRemark, reviewedBy, reviewedAt (optional on admin update)
+//   - isVerified, verifiedBy, verifiedAt, verificationNote (optional on admin update)
+//   - hasOpenQuery, lastQueryText, lastQueryBy, lastQueryAt, lastReplyText, lastReplyAt (optional query summary metadata on update)
+// Subcollection: queries/{queryId}
 //
 // Collection: urgent_alerts
 // Document ID: {docId} (mirrors corresponding all_grievances document ID)
@@ -72,24 +114,39 @@ rules_version = '2';
 //   - to: string (required, YYYY-MM-DD, immutable)
 //   - reason: string (required, 0..500 chars, immutable)
 //   - userEmail: string (required, valid email matching authEmail(), immutable)
-//   - status: string (required, enum: "Pending", "Approved", "Rejected"; "Pending" on create)
+//   - status: string (required, enum: "Pending", "Query Raised", "Query Replied", "Approved", "Rejected"; "Pending" on create)
 //   - timestamp: timestamp (required, recent on create, immutable)
-//   - adminRemark: string (optional on admin update, 0..500 chars)
-//   - reviewedBy: string (optional on admin update, matches authEmail())
-//   - reviewedAt: timestamp (optional on admin update, recent timestamp)
+//   - adminRemark, reviewedBy, reviewedAt (optional on admin update)
+//   - isVerified, verifiedBy, verifiedAt, verificationNote (optional on admin update)
+//   - hasOpenQuery, lastQueryText, lastQueryBy, lastQueryAt, lastReplyText, lastReplyAt (optional query summary metadata on update)
+// Subcollection: queries/{queryId}
 //
 // Collection: leaves
 // Document ID: auto-generated
 // Fields:
 //   - destination: string (required, 1..200 chars, immutable)
 //   - departureDate: string (required, YYYY-MM-DD, immutable)
+//   - returnDate: string (optional, 0..20 chars, '' or YYYY-MM-DD, immutable)
+//   - reason: string (optional, 0..1000 chars, immutable)
 //   - parentContact: string (required, 0..30 chars, immutable)
 //   - userEmail: string (required, valid email matching authEmail(), immutable)
-//   - status: string (required, enum: "Pending", "Approved", "Rejected"; "Pending" on create)
+//   - status: string (required, enum: "Pending", "Query Raised", "Query Replied", "Approved", "Rejected"; "Pending" on create)
 //   - timestamp: timestamp (required, recent on create, immutable)
-//   - adminRemark: string (optional on admin update, 0..500 chars)
-//   - reviewedBy: string (optional on admin update, matches authEmail())
-//   - reviewedAt: timestamp (optional on admin update, recent timestamp)
+//   - adminRemark, reviewedBy, reviewedAt (optional on admin update)
+//   - isVerified, verifiedBy, verifiedAt, verificationNote (optional on admin update)
+//   - hasOpenQuery, lastQueryText, lastQueryBy, lastQueryAt, lastReplyText, lastReplyAt (optional query summary metadata on update)
+// Subcollection: queries/{queryId}
+//
+// Subcollection: {leaves|mess_rebates|all_grievances}/{docId}/queries/{queryId}
+// Fields:
+//   - senderEmail: string (required, valid email matching authEmail())
+//   - senderName: string (required, 1..120 chars)
+//   - senderRole: string (required, 1..40 chars; adminRole() when isFromAdmin==true, "STUDENT" when isFromAdmin==false)
+//   - isFromAdmin: bool (required)
+//   - fieldRef: string (required, 0..80 chars)
+//   - message: string (required, 1..1000 chars)
+//   - timestamp: timestamp (required, recent)
+// Access: Immutable append-only thread scoped to parent owner or collection admin.
 //
 // Collection: user_courses
 // Document ID: auto-generated
@@ -145,7 +202,7 @@ rules_version = '2';
 // Collection: student_goals
 // Document ID: {email} (verified campus email string matching authEmail())
 // Fields: Legacy/external schema (retained for backward compatibility).
-// Access: Owner-only read/write via isOwnerEmail(email).
+// Access: Owner-only read/write for verified campus users via isOwnerEmail(email).
 //
 // ===============================================================
 
@@ -240,6 +297,11 @@ service cloud.firestore {
              resource.data.userEmail == authEmail();
     }
 
+    function isFormEnabled(field) {
+      return !exists(/databases/$(database)/documents/app_config/portal_controls) ||
+             get(/databases/$(database)/documents/app_config/portal_controls).data.get(field, true) == true;
+    }
+
     function hasRequiredFields(fields) {
       return request.resource.data.keys().hasAll(fields);
     }
@@ -291,9 +353,56 @@ service cloud.firestore {
     }
 
     function isValidAdminReviewFields(data) {
-      return (!('adminRemark' in data) || isStringInRange(data.adminRemark, 0, 500)) &&
-             (!('reviewedBy' in data) || (data.reviewedBy is string && data.reviewedBy == authEmail())) &&
-             (!('reviewedAt' in data) || isRecentTimestamp(data.reviewedAt));
+      return (!('adminRemark' in data) || (resource != null && isStringInRange(data.adminRemark, 0, 500))) &&
+             (!('reviewedBy' in data) ||
+              (resource != null &&
+               isValidEmail(data.reviewedBy) &&
+               (!('reviewedBy' in request.resource.data.diff(resource.data).affectedKeys()) || data.reviewedBy == authEmail()))) &&
+             (!('reviewedAt' in data) ||
+              (resource != null &&
+               data.reviewedAt is timestamp &&
+               (!('reviewedAt' in request.resource.data.diff(resource.data).affectedKeys()) || isRecentTimestamp(data.reviewedAt))));
+    }
+
+    function isValidVerificationFields(data) {
+      return (!('isVerified' in data) || (resource != null && data.isVerified is bool)) &&
+             (!('verifiedBy' in data) ||
+              (resource != null &&
+               isValidEmail(data.verifiedBy) &&
+               (!('verifiedBy' in request.resource.data.diff(resource.data).affectedKeys()) || data.verifiedBy == authEmail()))) &&
+             (!('verifiedAt' in data) ||
+              (resource != null &&
+               data.verifiedAt is timestamp &&
+               (!('verifiedAt' in request.resource.data.diff(resource.data).affectedKeys()) || isRecentTimestamp(data.verifiedAt)))) &&
+             (!('verificationNote' in data) || (resource != null && isStringInRange(data.verificationNote, 0, 500)));
+    }
+
+    function isValidQuerySummaryFields(data) {
+      return (!('hasOpenQuery' in data) || (resource != null && data.hasOpenQuery is bool)) &&
+             (!('lastQueryText' in data) || (resource != null && isStringInRange(data.lastQueryText, 0, 1000))) &&
+             (!('lastQueryBy' in data) ||
+              (resource != null &&
+               isStringInRange(data.lastQueryBy, 0, 254) &&
+               (!('lastQueryBy' in request.resource.data.diff(resource.data).affectedKeys()) || data.lastQueryBy == authEmail()))) &&
+             (!('lastQueryAt' in data) ||
+              (resource != null &&
+               data.lastQueryAt is timestamp &&
+               (!('lastQueryAt' in request.resource.data.diff(resource.data).affectedKeys()) || isRecentTimestamp(data.lastQueryAt)))) &&
+             (!('lastReplyText' in data) || (resource != null && isStringInRange(data.lastReplyText, 0, 1000))) &&
+             (!('lastReplyAt' in data) ||
+              (resource != null &&
+               data.lastReplyAt is timestamp &&
+               (!('lastReplyAt' in request.resource.data.diff(resource.data).affectedKeys()) || isRecentTimestamp(data.lastReplyAt))));
+    }
+
+    function isValidStudentQueryReplyUpdate() {
+      return isDocOwnerByEmail() &&
+             resource.data.status == 'Query Raised' &&
+             request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'hasOpenQuery', 'lastReplyText', 'lastReplyAt']) &&
+             request.resource.data.status == 'Query Replied' &&
+             request.resource.data.hasOpenQuery == false &&
+             isStringInRange(request.resource.data.lastReplyText, 1, 1000) &&
+             isRecentTimestamp(request.resource.data.lastReplyAt);
     }
 
     // ===============================================================
@@ -312,6 +421,71 @@ service cloud.firestore {
              isStringInRange(data.scope, 1, 50) &&
              isStringInRange(data.phone, 0, 30) &&
              data.isActive is bool;
+    }
+
+    function isValidPortalControls(data) {
+      return data.keys().hasAll([
+               'leavesFormEnabled', 'leavesClosedMessage',
+               'rebatesFormEnabled', 'rebatesClosedMessage',
+               'grievancesFormEnabled', 'grievancesClosedMessage',
+               'updatedBy', 'updatedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'leavesFormEnabled', 'leavesClosedMessage',
+               'rebatesFormEnabled', 'rebatesClosedMessage',
+               'grievancesFormEnabled', 'grievancesClosedMessage',
+               'updatedBy', 'updatedAt'
+             ]) &&
+             data.leavesFormEnabled is bool &&
+             isStringInRange(data.leavesClosedMessage, 0, 500) &&
+             data.rebatesFormEnabled is bool &&
+             isStringInRange(data.rebatesClosedMessage, 0, 500) &&
+             data.grievancesFormEnabled is bool &&
+             isStringInRange(data.grievancesClosedMessage, 0, 500) &&
+             isValidEmail(data.updatedBy) &&
+             data.updatedBy == authEmail() &&
+             isRecentTimestamp(data.updatedAt);
+    }
+
+    function isValidStudentProfile(data, email) {
+      return data.keys().hasAll([
+               'email', 'rollNumber', 'fullName', 'programme', 'department',
+               'batchYear', 'semester', 'gender', 'hostel', 'roomNumber',
+               'messPlan', 'studentPhone', 'parentName', 'parentRelation',
+               'parentPhone', 'emergencyContact', 'bloodGroup', 'homeAddress',
+               'isVerified', 'verifiedBy', 'isActive', 'updatedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'email', 'rollNumber', 'fullName', 'programme', 'department',
+               'batchYear', 'semester', 'gender', 'hostel', 'roomNumber',
+               'messPlan', 'studentPhone', 'parentName', 'parentRelation',
+               'parentPhone', 'emergencyContact', 'bloodGroup', 'homeAddress',
+               'isVerified', 'verifiedBy', 'isActive', 'updatedAt'
+             ]) &&
+             isValidEmail(data.email) &&
+             data.email == email &&
+             data.email == email.lower() &&
+             isStringInRange(data.rollNumber, 0, 30) &&
+             isStringInRange(data.fullName, 0, 120) &&
+             isStringInRange(data.programme, 0, 60) &&
+             isStringInRange(data.department, 0, 120) &&
+             isStringInRange(data.batchYear, 0, 30) &&
+             isStringInRange(data.semester, 0, 30) &&
+             isStringInRange(data.gender, 0, 30) &&
+             isStringInRange(data.hostel, 0, 60) &&
+             isStringInRange(data.roomNumber, 0, 30) &&
+             isStringInRange(data.messPlan, 0, 30) &&
+             isStringInRange(data.studentPhone, 0, 30) &&
+             isStringInRange(data.parentName, 0, 120) &&
+             isStringInRange(data.parentRelation, 0, 30) &&
+             isStringInRange(data.parentPhone, 0, 30) &&
+             isStringInRange(data.emergencyContact, 0, 30) &&
+             isStringInRange(data.bloodGroup, 0, 30) &&
+             isStringInRange(data.homeAddress, 0, 300) &&
+             data.isVerified is bool &&
+             isStringInRange(data.verifiedBy, 0, 254) &&
+             data.isActive is bool &&
+             data.updatedAt is timestamp;
     }
 
     function isValidAuditLog(data) {
@@ -341,7 +515,10 @@ service cloud.firestore {
              data.keys().hasOnly([
                'category', 'annex', 'problemType', 'location', 'description',
                'userEmail', 'status', 'isUrgent', 'urgencyReason', 'timestamp',
-               'adminRemark', 'reviewedBy', 'reviewedAt'
+               'adminRemark', 'reviewedBy', 'reviewedAt',
+               'isVerified', 'verifiedBy', 'verifiedAt', 'verificationNote',
+               'hasOpenQuery', 'lastQueryText', 'lastQueryBy', 'lastQueryAt',
+               'lastReplyText', 'lastReplyAt'
              ]) &&
              data.category in ["Boy's Hostel", "Girl's Hostel", "Academic Block", "SAC", "Others"] &&
              data.annex in ["Annex-1", "Annex-2A", "Annex-2B", "Old Boy's Hostel", "Girl's Hostel", "Campus"] &&
@@ -349,11 +526,13 @@ service cloud.firestore {
              isStringInRange(data.location, 0, 100) &&
              isStringInRange(data.description, 1, 2000) &&
              isValidEmail(data.userEmail) &&
-             data.status in ['Pending', 'In Progress', 'Resolved'] &&
+             data.status in ['Pending', 'Query Raised', 'Query Replied', 'In Progress', 'Resolved'] &&
              data.isUrgent is bool &&
              data.urgencyReason in ['Student Flagged', 'Safety Keyword Detected', 'High Frequency Issue', 'Normal'] &&
              data.timestamp is timestamp &&
-             isValidAdminReviewFields(data);
+             isValidAdminReviewFields(data) &&
+             isValidVerificationFields(data) &&
+             isValidQuerySummaryFields(data);
     }
 
     function isValidMessMenu(data) {
@@ -367,31 +546,65 @@ service cloud.firestore {
       return data.keys().hasAll(['from', 'to', 'reason', 'userEmail', 'status', 'timestamp']) &&
              data.keys().hasOnly([
                'from', 'to', 'reason', 'userEmail', 'status', 'timestamp',
-               'adminRemark', 'reviewedBy', 'reviewedAt'
+               'adminRemark', 'reviewedBy', 'reviewedAt',
+               'isVerified', 'verifiedBy', 'verifiedAt', 'verificationNote',
+               'hasOpenQuery', 'lastQueryText', 'lastQueryBy', 'lastQueryAt',
+               'lastReplyText', 'lastReplyAt'
              ]) &&
              isValidDateOnlyString(data.from) &&
              isValidDateOnlyString(data.to) &&
              data.from <= data.to &&
              isStringInRange(data.reason, 0, 500) &&
              isValidEmail(data.userEmail) &&
-             data.status in ['Pending', 'Approved', 'Rejected'] &&
+             data.status in ['Pending', 'Query Raised', 'Query Replied', 'Approved', 'Rejected'] &&
              data.timestamp is timestamp &&
-             isValidAdminReviewFields(data);
+             isValidAdminReviewFields(data) &&
+             isValidVerificationFields(data) &&
+             isValidQuerySummaryFields(data);
     }
 
     function isValidLeave(data) {
       return data.keys().hasAll(['destination', 'departureDate', 'parentContact', 'userEmail', 'status', 'timestamp']) &&
              data.keys().hasOnly([
-               'destination', 'departureDate', 'parentContact', 'userEmail', 'status', 'timestamp',
-               'adminRemark', 'reviewedBy', 'reviewedAt'
+               'destination', 'departureDate', 'returnDate', 'reason',
+               'parentContact', 'userEmail', 'status', 'timestamp',
+               'adminRemark', 'reviewedBy', 'reviewedAt',
+               'isVerified', 'verifiedBy', 'verifiedAt', 'verificationNote',
+               'hasOpenQuery', 'lastQueryText', 'lastQueryBy', 'lastQueryAt',
+               'lastReplyText', 'lastReplyAt'
              ]) &&
              isStringInRange(data.destination, 1, 200) &&
              isValidDateOnlyString(data.departureDate) &&
+             (!('returnDate' in data) ||
+              (isStringInRange(data.returnDate, 0, 20) &&
+               (data.returnDate == '' || isValidDateOnlyString(data.returnDate)))) &&
+             (!('reason' in data) || isStringInRange(data.reason, 0, 1000)) &&
              isStringInRange(data.parentContact, 0, 30) &&
              isValidEmail(data.userEmail) &&
-             data.status in ['Pending', 'Approved', 'Rejected'] &&
+             data.status in ['Pending', 'Query Raised', 'Query Replied', 'Approved', 'Rejected'] &&
              data.timestamp is timestamp &&
-             isValidAdminReviewFields(data);
+             isValidAdminReviewFields(data) &&
+             isValidVerificationFields(data) &&
+             isValidQuerySummaryFields(data);
+    }
+
+    function isValidQueryMessage(data) {
+      return data.keys().hasAll([
+               'senderEmail', 'senderName', 'senderRole',
+               'isFromAdmin', 'fieldRef', 'message', 'timestamp'
+             ]) &&
+             data.keys().hasOnly([
+               'senderEmail', 'senderName', 'senderRole',
+               'isFromAdmin', 'fieldRef', 'message', 'timestamp'
+             ]) &&
+             isValidEmail(data.senderEmail) &&
+             data.senderEmail == authEmail() &&
+             isStringInRange(data.senderName, 1, 120) &&
+             isStringInRange(data.senderRole, 1, 40) &&
+             data.isFromAdmin is bool &&
+             isStringInRange(data.fieldRef, 0, 80) &&
+             isStringInRange(data.message, 1, 1000) &&
+             isRecentTimestamp(data.timestamp);
     }
 
     function isValidUserCourse(data) {
@@ -452,6 +665,40 @@ service cloud.firestore {
       allow delete: if isSuperAdmin() && email.lower() != authEmail();
     }
 
+    // App Config: Online form kill-switches controlled by SUPER_ADMIN.
+    match /app_config/portal_controls {
+      allow read: if isCampusUser();
+      allow create, update: if isSuperAdmin() && isValidPortalControls(request.resource.data);
+      allow delete: if false;
+    }
+
+    // Student Directory: Active admins or owner read; only SUPER_ADMIN among admins can
+    // write, bulk-import, verify, or delete. Students can self-create (unverified) and update
+    // personal contact fields (official academic/hostel fields lock once verified).
+    match /students/{email} {
+      allow read: if isActiveAdmin() || isOwnerEmail(email);
+      allow create: if (isSuperAdmin() &&
+                        isValidStudentProfile(request.resource.data, email) &&
+                        isRecentTimestamp(request.resource.data.updatedAt)) ||
+                       (isOwnerEmail(email) &&
+                        isValidStudentProfile(request.resource.data, email) &&
+                        request.resource.data.isVerified == false &&
+                        request.resource.data.verifiedBy == '' &&
+                        request.resource.data.isActive == true &&
+                        isRecentTimestamp(request.resource.data.updatedAt));
+      allow update: if (isSuperAdmin() &&
+                        isValidStudentProfile(request.resource.data, email) &&
+                        areImmutableFieldsUnchanged(['email']) &&
+                        isRecentTimestamp(request.resource.data.updatedAt)) ||
+                       (isOwnerEmail(email) &&
+                        isValidStudentProfile(request.resource.data, email) &&
+                        areImmutableFieldsUnchanged(['email', 'isVerified', 'verifiedBy', 'isActive']) &&
+                        isRecentTimestamp(request.resource.data.updatedAt) &&
+                        (!resource.data.isVerified ||
+                         areImmutableFieldsUnchanged(['rollNumber', 'programme', 'department', 'batchYear', 'hostel', 'roomNumber'])));
+      allow delete: if isSuperAdmin();
+    }
+
     // Audit Logs: Immutable admin activity trail; readable only by SUPER_ADMIN, DEAN, REGISTRAR.
     match /audit_logs/{logId} {
       allow read: if canViewAuditLogs();
@@ -462,13 +709,14 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
-    // Grievances: Students read/create their own; grievance-scoped admins read all and update
-    // status plus optional review metadata (`adminRemark`, `reviewedBy`, `reviewedAt`).
+    // Grievances: Students read/create their own (when enabled) and reply to raised queries;
+    // grievance-scoped admins read all, verify, raise queries, and update status/review metadata.
     // NOTE: Cross-user frequency lookup in GrievanceForm (GrievanceModule.kt) should move
     // to a Cloud Function trigger so students cannot query other students' private complaints.
     match /all_grievances/{docId} {
       allow read: if canManageGrievances() || isDocOwnerByEmail();
       allow create: if isCampusUser() &&
+                    isFormEnabled('grievancesFormEnabled') &&
                     isValidGrievance(request.resource.data) &&
                     hasExactFields([
                       'category', 'annex', 'problemType', 'location', 'description',
@@ -477,19 +725,40 @@ service cloud.firestore {
                     request.resource.data.userEmail == authEmail() &&
                     request.resource.data.status == 'Pending' &&
                     isRecentTimestamp(request.resource.data.timestamp);
-      allow update: if canManageGrievances() &&
-                    isValidGrievance(request.resource.data) &&
-                    areImmutableFieldsUnchanged([
-                      'category', 'annex', 'problemType', 'location', 'description',
-                      'userEmail', 'isUrgent', 'urgencyReason', 'timestamp'
-                    ]);
+      allow update: if isValidGrievance(request.resource.data) &&
+                    ((canManageGrievances() &&
+                      areImmutableFieldsUnchanged([
+                        'category', 'annex', 'problemType', 'location', 'description',
+                        'userEmail', 'isUrgent', 'urgencyReason', 'timestamp'
+                      ])) ||
+                     isValidStudentQueryReplyUpdate());
       allow delete: if false;
+
+      match /queries/{queryId} {
+        allow read: if canManageGrievances() ||
+                      (isCampusUser() &&
+                       exists(/databases/$(database)/documents/all_grievances/$(docId)) &&
+                       get(/databases/$(database)/documents/all_grievances/$(docId)).data.userEmail == authEmail());
+        allow create: if isValidQueryMessage(request.resource.data) &&
+                      exists(/databases/$(database)/documents/all_grievances/$(docId)) &&
+                      ((request.resource.data.isFromAdmin == true &&
+                        canManageGrievances() &&
+                        request.resource.data.senderRole == adminRole()) ||
+                       (request.resource.data.isFromAdmin == false &&
+                        isCampusUser() &&
+                        get(/databases/$(database)/documents/all_grievances/$(docId)).data.userEmail == authEmail() &&
+                        get(/databases/$(database)/documents/all_grievances/$(docId)).data.status == 'Query Raised' &&
+                        request.resource.data.senderRole == 'STUDENT'));
+        allow update, delete: if false;
+      }
     }
 
-    // Urgent Alerts: Grievance-scoped admin read/update/delete; campus users submit for themselves.
+    // Urgent Alerts: Grievance-scoped admin read/update/delete; campus users submit (when enabled)
+    // and sync student query replies for their own alert.
     match /urgent_alerts/{docId} {
       allow read: if canManageGrievances();
       allow create: if isCampusUser() &&
+                    isFormEnabled('grievancesFormEnabled') &&
                     isValidGrievance(request.resource.data) &&
                     hasExactFields([
                       'category', 'annex', 'problemType', 'location', 'description',
@@ -499,12 +768,13 @@ service cloud.firestore {
                     request.resource.data.status == 'Pending' &&
                     request.resource.data.isUrgent == true &&
                     isRecentTimestamp(request.resource.data.timestamp);
-      allow update: if canManageGrievances() &&
-                    isValidGrievance(request.resource.data) &&
-                    areImmutableFieldsUnchanged([
-                      'category', 'annex', 'problemType', 'location', 'description',
-                      'userEmail', 'isUrgent', 'urgencyReason', 'timestamp'
-                    ]);
+      allow update: if isValidGrievance(request.resource.data) &&
+                    ((canManageGrievances() &&
+                      areImmutableFieldsUnchanged([
+                        'category', 'annex', 'problemType', 'location', 'description',
+                        'userEmail', 'isUrgent', 'urgencyReason', 'timestamp'
+                      ])) ||
+                     isValidStudentQueryReplyUpdate());
       allow delete: if canManageGrievances();
     }
 
@@ -517,40 +787,88 @@ service cloud.firestore {
       allow delete: if canManageMess();
     }
 
-    // Mess Rebates: Owner or mess-scoped admin read; owner creates/cancels Pending;
-    // mess-scoped admin approves/rejects with optional review metadata.
+    // Mess Rebates: Owner or mess-scoped admin read; owner creates (when enabled), replies to queries,
+    // or cancels open requests; mess-scoped admin verifies, raises queries, or approves/rejects.
     match /mess_rebates/{docId} {
       allow read: if canManageMess() || isDocOwnerByEmail();
       allow create: if isCampusUser() &&
+                    isFormEnabled('rebatesFormEnabled') &&
                     isValidMessRebate(request.resource.data) &&
                     hasExactFields(['from', 'to', 'reason', 'userEmail', 'status', 'timestamp']) &&
                     request.resource.data.userEmail == authEmail() &&
                     request.resource.data.status == 'Pending' &&
                     isRecentTimestamp(request.resource.data.timestamp);
-      allow update: if canManageMess() &&
-                    isValidMessRebate(request.resource.data) &&
-                    areImmutableFieldsUnchanged(['from', 'to', 'reason', 'userEmail', 'timestamp']) &&
-                    resource.data.status == 'Pending' &&
-                    request.resource.data.status in ['Approved', 'Rejected'];
-      allow delete: if isDocOwnerByEmail() && resource.data.status == 'Pending';
+      allow update: if isValidMessRebate(request.resource.data) &&
+                    ((canManageMess() &&
+                      resource.data.status in ['Pending', 'Query Raised', 'Query Replied'] &&
+                      areImmutableFieldsUnchanged(['from', 'to', 'reason', 'userEmail', 'timestamp'])) ||
+                     isValidStudentQueryReplyUpdate());
+      allow delete: if isDocOwnerByEmail() && resource.data.status in ['Pending', 'Query Raised', 'Query Replied'];
+
+      match /queries/{queryId} {
+        allow read: if canManageMess() ||
+                      (isCampusUser() &&
+                       exists(/databases/$(database)/documents/mess_rebates/$(docId)) &&
+                       get(/databases/$(database)/documents/mess_rebates/$(docId)).data.userEmail == authEmail());
+        allow create: if isValidQueryMessage(request.resource.data) &&
+                      exists(/databases/$(database)/documents/mess_rebates/$(docId)) &&
+                      ((request.resource.data.isFromAdmin == true &&
+                        canManageMess() &&
+                        request.resource.data.senderRole == adminRole()) ||
+                       (request.resource.data.isFromAdmin == false &&
+                        isCampusUser() &&
+                        get(/databases/$(database)/documents/mess_rebates/$(docId)).data.userEmail == authEmail() &&
+                        get(/databases/$(database)/documents/mess_rebates/$(docId)).data.status == 'Query Raised' &&
+                        request.resource.data.senderRole == 'STUDENT'));
+        allow update, delete: if false;
+      }
     }
 
-    // Hostel Leaves: Owner or leave-scoped admin read; owner creates/withdraws Pending;
-    // leave-scoped admin approves/rejects with optional review metadata.
+    // Hostel Leaves: Owner or leave-scoped admin read; owner creates (when enabled), replies to queries,
+    // or withdraws open requests; leave-scoped admin verifies, raises queries, or approves/rejects.
     match /leaves/{docId} {
       allow read: if canManageLeaves() || isDocOwnerByEmail();
       allow create: if isCampusUser() &&
+                    isFormEnabled('leavesFormEnabled') &&
                     isValidLeave(request.resource.data) &&
-                    hasExactFields(['destination', 'departureDate', 'parentContact', 'userEmail', 'status', 'timestamp']) &&
+                    hasOnlyAllowedFields([
+                      'destination', 'departureDate', 'returnDate', 'reason',
+                      'parentContact', 'userEmail', 'status', 'timestamp'
+                    ]) &&
+                    hasRequiredFields([
+                      'destination', 'departureDate', 'parentContact',
+                      'userEmail', 'status', 'timestamp'
+                    ]) &&
                     request.resource.data.userEmail == authEmail() &&
                     request.resource.data.status == 'Pending' &&
                     isRecentTimestamp(request.resource.data.timestamp);
-      allow update: if canManageLeaves() &&
-                    isValidLeave(request.resource.data) &&
-                    areImmutableFieldsUnchanged(['destination', 'departureDate', 'parentContact', 'userEmail', 'timestamp']) &&
-                    resource.data.status == 'Pending' &&
-                    request.resource.data.status in ['Approved', 'Rejected'];
-      allow delete: if isDocOwnerByEmail() && resource.data.status == 'Pending';
+      allow update: if isValidLeave(request.resource.data) &&
+                    ((canManageLeaves() &&
+                      resource.data.status in ['Pending', 'Query Raised', 'Query Replied'] &&
+                      areImmutableFieldsUnchanged([
+                        'destination', 'departureDate', 'returnDate', 'reason',
+                        'parentContact', 'userEmail', 'timestamp'
+                      ])) ||
+                     isValidStudentQueryReplyUpdate());
+      allow delete: if isDocOwnerByEmail() && resource.data.status in ['Pending', 'Query Raised', 'Query Replied'];
+
+      match /queries/{queryId} {
+        allow read: if canManageLeaves() ||
+                      (isCampusUser() &&
+                       exists(/databases/$(database)/documents/leaves/$(docId)) &&
+                       get(/databases/$(database)/documents/leaves/$(docId)).data.userEmail == authEmail());
+        allow create: if isValidQueryMessage(request.resource.data) &&
+                      exists(/databases/$(database)/documents/leaves/$(docId)) &&
+                      ((request.resource.data.isFromAdmin == true &&
+                        canManageLeaves() &&
+                        request.resource.data.senderRole == adminRole()) ||
+                       (request.resource.data.isFromAdmin == false &&
+                        isCampusUser() &&
+                        get(/databases/$(database)/documents/leaves/$(docId)).data.userEmail == authEmail() &&
+                        get(/databases/$(database)/documents/leaves/$(docId)).data.status == 'Query Raised' &&
+                        request.resource.data.senderRole == 'STUDENT'));
+        allow update, delete: if false;
+      }
     }
 
     // User Courses: Owner-only read/create/delete.

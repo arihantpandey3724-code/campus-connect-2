@@ -119,7 +119,8 @@ class AdminRepository(
             "status" to newStatus,
             "adminRemark" to remark.trim(),
             "reviewedBy" to actor.email,
-            "reviewedAt" to Timestamp.now()
+            "reviewedAt" to Timestamp.now(),
+            "hasOpenQuery" to false
         )
         db.collection("leaves").document(docId).update(updates).await()
         logAction(
@@ -141,7 +142,8 @@ class AdminRepository(
             "status" to newStatus,
             "adminRemark" to remark.trim(),
             "reviewedBy" to actor.email,
-            "reviewedAt" to Timestamp.now()
+            "reviewedAt" to Timestamp.now(),
+            "hasOpenQuery" to false
         )
         db.collection("mess_rebates").document(docId).update(updates).await()
         logAction(
@@ -163,7 +165,8 @@ class AdminRepository(
             "status" to newStatus,
             "adminRemark" to remark.trim(),
             "reviewedBy" to actor.email,
-            "reviewedAt" to Timestamp.now()
+            "reviewedAt" to Timestamp.now(),
+            "hasOpenQuery" to false
         )
         db.collection("all_grievances").document(docId).update(updates).await()
         runCatching {

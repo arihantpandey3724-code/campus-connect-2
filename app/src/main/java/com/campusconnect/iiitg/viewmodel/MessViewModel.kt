@@ -54,6 +54,11 @@ class MessViewModel(
                 day,
                 MessDayMenu(state.breakfast, state.lunch, state.dinner)
             ).onSuccess { onSuccess() }
+                .onFailure { err ->
+                    _uiState.value = _uiState.value.copy(
+                        errorMessage = err.localizedMessage ?: "Failed to save menu"
+                    )
+                }
         }
     }
 
@@ -81,9 +86,18 @@ class MessViewModel(
         _uiState.value = _uiState.value.copy(errorMessage = null)
     }
 
-    fun submitRebate(from: String, to: String, reason: String, userEmail: String, onSuccess: () -> Unit) {
+    fun submitRebate(
+        from: String,
+        to: String,
+        reason: String,
+        userEmail: String,
+        onSuccess: () -> Unit,
+        onError: (String) -> Unit = { msg -> _uiState.value = _uiState.value.copy(errorMessage = msg) }
+    ) {
         viewModelScope.launch {
-            repository.submitRebate(from, to, reason, userEmail).onSuccess { onSuccess() }
+            repository.submitRebate(from, to, reason, userEmail)
+                .onSuccess { onSuccess() }
+                .onFailure { err -> onError(err.localizedMessage ?: "Failed to submit rebate") }
         }
     }
 
