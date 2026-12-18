@@ -9,10 +9,15 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.campusconnect.iiitg.ui.academics.AcademicsModule
+import com.campusconnect.iiitg.ui.admin.AdminShell
+import com.campusconnect.iiitg.ui.auth.AdminLoginScreen
 import com.campusconnect.iiitg.ui.auth.AuthGate
 import com.campusconnect.iiitg.ui.auth.ManualLoginScreen
 import com.campusconnect.iiitg.ui.calendar.CalendarModule
@@ -42,53 +47,91 @@ class MainActivity : FragmentActivity() {
 fun CampusSuperApp(sessionViewModel: AppSessionViewModel = viewModel()) {
     val session by sessionViewModel.uiState.collectAsState()
     val userEmail = session.currentUser?.email ?: "Unknown"
+    var showAdminLoginPortal by remember { mutableStateOf(false) }
 
-    BackHandler(enabled = session.currentScreen != "Dashboard" && session.isUnlocked && session.currentUser != null) {
+    BackHandler(enabled = session.currentUser == null && showAdminLoginPortal) {
+        showAdminLoginPortal = false
+    }
+
+    BackHandler(enabled = session.currentUser != null && session.isUnlocked && !session.isAdminMode && session.currentScreen != "Dashboard") {
         sessionViewModel.navigateTo("Dashboard")
     }
 
     if (session.currentUser == null) {
-        ManualLoginScreen(sessionViewModel = sessionViewModel)
+        if (showAdminLoginPortal) {
+            AdminLoginScreen(
+                sessionViewModel = sessionViewModel,
+                onBackToStudentLogin = { showAdminLoginPortal = false }
+            )
+        } else {
+            ManualLoginScreen(
+                sessionViewModel = sessionViewModel,
+                onOpenAdminPortal = { showAdminLoginPortal = true }
+            )
+        }
     } else if (!session.isUnlocked) {
         AuthGate(
             onSuccess = { sessionViewModel.unlockSession() },
-            onLogout = { sessionViewModel.logout() }
+            onLogout = {
+                showAdminLoginPortal = false
+                sessionViewModel.logout()
+            }
+        )
+    } else if (session.isAdminMode && session.adminProfile != null) {
+        AdminShell(
+            adminProfile = session.adminProfile!!,
+            onLock = { sessionViewModel.lockSession() },
+            onSwitchToStudentView = { sessionViewModel.switchToStudentView() },
+            onLogout = {
+                showAdminLoginPortal = false
+                sessionViewModel.logout()
+            }
         )
     } else {
+        // Student experience stays clean; admins previewing student mode don't get mixed admin controls here.
+        val isPreviewingAsAdmin = session.isAdmin
         when (session.currentScreen) {
             "Dashboard" -> DashboardScreen(
                 userEmail = session.currentUser?.email ?: "Student",
                 onNavigate = { sessionViewModel.navigateTo(it) },
                 onLock = { sessionViewModel.lockSession() },
-                onLogout = { sessionViewModel.logout() }
+                onLogout = {
+                    showAdminLoginPortal = false
+                    sessionViewModel.logout()
+                },
+                onReturnToAdminConsole = if (isPreviewingAsAdmin) {
+                    { sessionViewModel.switchToAdminConsole() }
+                } else {
+                    null
+                }
             )
             "Grievance" -> GrievanceModule(
-                isAdminUser = session.isAdmin,
+                isAdminUser = false,
                 userEmail = userEmail,
                 onBack = { sessionViewModel.navigateTo("Dashboard") }
             )
             "Academics" -> AcademicsModule(
-                isAdminUser = session.isAdmin,
+                isAdminUser = false,
                 userEmail = userEmail,
                 onBack = { sessionViewModel.navigateTo("Dashboard") }
             )
             "Hostel" -> HostelModule(
-                isAdminUser = session.isAdmin,
+                isAdminUser = false,
                 userEmail = userEmail,
                 onBack = { sessionViewModel.navigateTo("Dashboard") }
             )
             "Mess" -> MessModule(
-                isAdmin = session.isAdmin,
+                isAdmin = false,
                 userEmail = userEmail,
                 onBack = { sessionViewModel.navigateTo("Dashboard") }
             )
             "Calendar" -> CalendarModule(
-                isAdminUser = session.isAdmin,
+                isAdminUser = false,
                 userEmail = userEmail,
                 onBack = { sessionViewModel.navigateTo("Dashboard") }
             )
             "Notice" -> NoticeBoardModule(
-                isAdmin = session.isAdmin,
+                isAdmin = false,
                 onBack = { sessionViewModel.navigateTo("Dashboard") }
             )
             "Links" -> LinksModule(onBack = { sessionViewModel.navigateTo("Dashboard") })

@@ -275,6 +275,10 @@ fun RebateHistoryCard(rebate: Map<String, Any>, isAdmin: Boolean, messViewModel:
                 Text(status.uppercase(), color = color, fontWeight = FontWeight.Bold, fontSize = 10.sp)
             }
             Text("Reason: ${rebate["reason"]}", fontSize = 12.sp)
+            val remark = rebate["adminRemark"]?.toString().orEmpty()
+            if (remark.isNotBlank()) {
+                Text("Remark: $remark", fontSize = 12.sp, color = MaterialTheme.colorScheme.primary)
+            }
             if (isAdmin) Text("By: ${rebate["userEmail"]}", fontSize = 10.sp, color = Color.Gray)
 
             if (isAdmin && status == "Pending") {

@@ -9,10 +9,33 @@ rules_version = '2';
 //
 // Collection: admins
 // Document ID: {email} (lowercase verified email string, e.g., admin@iiitg.ac.in)
-// Fields: Empty or metadata-only (existence of document grants admin role).
-// Access: Single-doc `get` is temporarily allowed unauthenticated for pre-auth sign-up
-//         whitelist checks (until Stage 2 moves this server-side); `list` is admin-only.
-//         Client writes are completely denied; provision via Console/Admin SDK.
+// Fields (Stage 2 official profile; legacy empty documents remain supported):
+//   - email: string (required, valid email matching lowercase doc ID)
+//   - name: string (required, 0..120 chars)
+//   - role: string (required, enum: "DEAN", "REGISTRAR", "CHIEF_WARDEN", "WARDEN",
+//                   "CARETAKER", "MESS_ADMIN", "GRIEVANCE_CELL", "SAC", "SUPER_ADMIN")
+//   - designation: string (required, 0..120 chars)
+//   - scope: string (required, 1..50 chars, e.g., "ALL", "Annex-1", "Girl's Hostel")
+//   - phone: string (required, 0..30 chars)
+//   - isActive: bool (required)
+// Legacy Compatibility: Empty `admins/{email}` docs default to isActive=true and role='SUPER_ADMIN'.
+// Access: `read` is temporarily public (`if true`) so AdminLoginScreen's Role Dropdown can
+//         list active officials before sign-in (contains only public official directory fields).
+//         Stage 5 will gate reads behind `@iiitg.ac.in` authentication.
+//         Create/update restricted to SUPER_ADMIN; delete restricted to SUPER_ADMIN (cannot delete self).
+//
+// Collection: audit_logs
+// Document ID: auto-generated
+// Fields:
+//   - actorEmail: string (required, valid email matching authEmail())
+//   - actorName: string (required, 1..120 chars)
+//   - actorRole: string (required, valid AdminRole key)
+//   - action: string (required, 1..80 chars)
+//   - targetCollection: string (required, 1..80 chars)
+//   - targetId: string (required, 0..200 chars)
+//   - details: string (required, 0..1000 chars)
+//   - timestamp: timestamp (required, recent on create)
+// Access: Immutable append-only log. Readable by SUPER_ADMIN, DEAN, REGISTRAR.
 //
 // Collection: all_grievances
 // Document ID: auto-generated
@@ -27,6 +50,9 @@ rules_version = '2';
 //   - isUrgent: bool (required, immutable)
 //   - urgencyReason: string (required, enum: "Student Flagged", "Safety Keyword Detected", "High Frequency Issue", "Normal", immutable)
 //   - timestamp: timestamp (required, recent on create, immutable)
+//   - adminRemark: string (optional on admin update, 0..500 chars)
+//   - reviewedBy: string (optional on admin update, matches authEmail())
+//   - reviewedAt: timestamp (optional on admin update, recent timestamp)
 //
 // Collection: urgent_alerts
 // Document ID: {docId} (mirrors corresponding all_grievances document ID)
@@ -48,6 +74,9 @@ rules_version = '2';
 //   - userEmail: string (required, valid email matching authEmail(), immutable)
 //   - status: string (required, enum: "Pending", "Approved", "Rejected"; "Pending" on create)
 //   - timestamp: timestamp (required, recent on create, immutable)
+//   - adminRemark: string (optional on admin update, 0..500 chars)
+//   - reviewedBy: string (optional on admin update, matches authEmail())
+//   - reviewedAt: timestamp (optional on admin update, recent timestamp)
 //
 // Collection: leaves
 // Document ID: auto-generated
@@ -58,6 +87,9 @@ rules_version = '2';
 //   - userEmail: string (required, valid email matching authEmail(), immutable)
 //   - status: string (required, enum: "Pending", "Approved", "Rejected"; "Pending" on create)
 //   - timestamp: timestamp (required, recent on create, immutable)
+//   - adminRemark: string (optional on admin update, 0..500 chars)
+//   - reviewedBy: string (optional on admin update, matches authEmail())
+//   - reviewedAt: timestamp (optional on admin update, recent timestamp)
 //
 // Collection: user_courses
 // Document ID: auto-generated
@@ -144,9 +176,58 @@ service cloud.firestore {
              exists(/databases/$(database)/documents/admins/$(authEmail()));
     }
 
+    function adminData() {
+      return get(/databases/$(database)/documents/admins/$(authEmail())).data;
+    }
+
+    // Empty legacy `admins/{email}` docs default to isActive=true and role='SUPER_ADMIN'.
+    function isActiveAdmin() {
+      return isAdmin() && adminData().get('isActive', true) == true;
+    }
+
+    function adminRole() {
+      return adminData().get('role', 'SUPER_ADMIN');
+    }
+
+    function isSuperAdmin() {
+      return isActiveAdmin() && adminRole() == 'SUPER_ADMIN';
+    }
+
+    function canManageLeaves() {
+      return isActiveAdmin() && adminRole() in ['SUPER_ADMIN', 'DEAN', 'CHIEF_WARDEN', 'WARDEN', 'CARETAKER'];
+    }
+
+    function canManageMess() {
+      return isActiveAdmin() && adminRole() in ['SUPER_ADMIN', 'DEAN', 'MESS_ADMIN'];
+    }
+
+    function canManageGrievances() {
+      return isActiveAdmin() && adminRole() in ['SUPER_ADMIN', 'DEAN', 'CHIEF_WARDEN', 'WARDEN', 'CARETAKER', 'GRIEVANCE_CELL', 'SAC'];
+    }
+
+    function canManageNotices() {
+      return isActiveAdmin() && adminRole() in ['SUPER_ADMIN', 'DEAN', 'REGISTRAR', 'CHIEF_WARDEN', 'SAC'];
+    }
+
+    function canManageCalendar() {
+      return isActiveAdmin() && adminRole() in ['SUPER_ADMIN', 'DEAN', 'REGISTRAR', 'SAC'];
+    }
+
+    function canManageCampusDirectory() {
+      return isActiveAdmin() && adminRole() in ['SUPER_ADMIN', 'DEAN', 'REGISTRAR'];
+    }
+
+    function canManageHostelDirectory() {
+      return isActiveAdmin() && adminRole() in ['SUPER_ADMIN', 'CHIEF_WARDEN', 'WARDEN', 'CARETAKER'];
+    }
+
+    function canViewAuditLogs() {
+      return isActiveAdmin() && adminRole() in ['SUPER_ADMIN', 'DEAN', 'REGISTRAR'];
+    }
+
     function isCampusUser() {
       return isSignedInAndVerified() &&
-             (authEmail().matches('^[a-zA-Z0-9._%+-]+@iiitg\\.ac\\.in$') || isAdmin());
+             (authEmail().matches('^[a-zA-Z0-9._%+-]+@iiitg\\.ac\\.in$') || isActiveAdmin());
     }
 
     function isOwnerEmail(email) {
@@ -173,10 +254,6 @@ service cloud.firestore {
 
     function isStringInRange(val, minLen, maxLen) {
       return val is string && val.size() >= minLen && val.size() <= maxLen;
-    }
-
-    function validStringLength(field, minLen, maxLen) {
-      return isStringInRange(request.resource.data[field], minLen, maxLen);
     }
 
     function isValidEmail(email) {
@@ -206,14 +283,65 @@ service cloud.firestore {
              time <= request.time + duration.value(15, 'm');
     }
 
+    function isValidAdminRoleKey(role) {
+      return role in [
+        'DEAN', 'REGISTRAR', 'CHIEF_WARDEN', 'WARDEN',
+        'CARETAKER', 'MESS_ADMIN', 'GRIEVANCE_CELL', 'SAC', 'SUPER_ADMIN'
+      ];
+    }
+
+    function isValidAdminReviewFields(data) {
+      return (!('adminRemark' in data) || isStringInRange(data.adminRemark, 0, 500)) &&
+             (!('reviewedBy' in data) || (data.reviewedBy is string && data.reviewedBy == authEmail())) &&
+             (!('reviewedAt' in data) || isRecentTimestamp(data.reviewedAt));
+    }
+
     // ===============================================================
     // Domain Validators (Called in BOTH create and update rules)
     // ===============================================================
 
+    function isValidAdminProfile(data, email) {
+      return data.keys().hasAll(['email', 'name', 'role', 'designation', 'scope', 'phone', 'isActive']) &&
+             data.keys().hasOnly(['email', 'name', 'role', 'designation', 'scope', 'phone', 'isActive']) &&
+             isValidEmail(data.email) &&
+             data.email == email &&
+             data.email == email.lower() &&
+             isValidAdminRoleKey(data.role) &&
+             isStringInRange(data.name, 0, 120) &&
+             isStringInRange(data.designation, 0, 120) &&
+             isStringInRange(data.scope, 1, 50) &&
+             isStringInRange(data.phone, 0, 30) &&
+             data.isActive is bool;
+    }
+
+    function isValidAuditLog(data) {
+      return data.keys().hasAll([
+               'actorEmail', 'actorName', 'actorRole', 'action',
+               'targetCollection', 'targetId', 'details', 'timestamp'
+             ]) &&
+             data.keys().hasOnly([
+               'actorEmail', 'actorName', 'actorRole', 'action',
+               'targetCollection', 'targetId', 'details', 'timestamp'
+             ]) &&
+             isValidEmail(data.actorEmail) &&
+             isStringInRange(data.actorName, 1, 120) &&
+             isValidAdminRoleKey(data.actorRole) &&
+             isStringInRange(data.action, 1, 80) &&
+             isStringInRange(data.targetCollection, 1, 80) &&
+             isStringInRange(data.targetId, 0, 200) &&
+             isStringInRange(data.details, 0, 1000) &&
+             data.timestamp is timestamp;
+    }
+
     function isValidGrievance(data) {
-      return hasExactFields([
+      return data.keys().hasAll([
                'category', 'annex', 'problemType', 'location', 'description',
                'userEmail', 'status', 'isUrgent', 'urgencyReason', 'timestamp'
+             ]) &&
+             data.keys().hasOnly([
+               'category', 'annex', 'problemType', 'location', 'description',
+               'userEmail', 'status', 'isUrgent', 'urgencyReason', 'timestamp',
+               'adminRemark', 'reviewedBy', 'reviewedAt'
              ]) &&
              data.category in ["Boy's Hostel", "Girl's Hostel", "Academic Block", "SAC", "Others"] &&
              data.annex in ["Annex-1", "Annex-2A", "Annex-2B", "Old Boy's Hostel", "Girl's Hostel", "Campus"] &&
@@ -224,7 +352,8 @@ service cloud.firestore {
              data.status in ['Pending', 'In Progress', 'Resolved'] &&
              data.isUrgent is bool &&
              data.urgencyReason in ['Student Flagged', 'Safety Keyword Detected', 'High Frequency Issue', 'Normal'] &&
-             data.timestamp is timestamp;
+             data.timestamp is timestamp &&
+             isValidAdminReviewFields(data);
     }
 
     function isValidMessMenu(data) {
@@ -235,24 +364,34 @@ service cloud.firestore {
     }
 
     function isValidMessRebate(data) {
-      return hasExactFields(['from', 'to', 'reason', 'userEmail', 'status', 'timestamp']) &&
+      return data.keys().hasAll(['from', 'to', 'reason', 'userEmail', 'status', 'timestamp']) &&
+             data.keys().hasOnly([
+               'from', 'to', 'reason', 'userEmail', 'status', 'timestamp',
+               'adminRemark', 'reviewedBy', 'reviewedAt'
+             ]) &&
              isValidDateOnlyString(data.from) &&
              isValidDateOnlyString(data.to) &&
              data.from <= data.to &&
              isStringInRange(data.reason, 0, 500) &&
              isValidEmail(data.userEmail) &&
              data.status in ['Pending', 'Approved', 'Rejected'] &&
-             data.timestamp is timestamp;
+             data.timestamp is timestamp &&
+             isValidAdminReviewFields(data);
     }
 
     function isValidLeave(data) {
-      return hasExactFields(['destination', 'departureDate', 'parentContact', 'userEmail', 'status', 'timestamp']) &&
+      return data.keys().hasAll(['destination', 'departureDate', 'parentContact', 'userEmail', 'status', 'timestamp']) &&
+             data.keys().hasOnly([
+               'destination', 'departureDate', 'parentContact', 'userEmail', 'status', 'timestamp',
+               'adminRemark', 'reviewedBy', 'reviewedAt'
+             ]) &&
              isStringInRange(data.destination, 1, 200) &&
              isValidDateOnlyString(data.departureDate) &&
              isStringInRange(data.parentContact, 0, 30) &&
              isValidEmail(data.userEmail) &&
              data.status in ['Pending', 'Approved', 'Rejected'] &&
-             data.timestamp is timestamp;
+             data.timestamp is timestamp &&
+             isValidAdminReviewFields(data);
     }
 
     function isValidUserCourse(data) {
@@ -303,29 +442,42 @@ service cloud.firestore {
     // Collection Rules
     // ===============================================================
 
-    // Admins: Single-doc `get` temporarily allowed for unauthenticated sign-up whitelist checks
-    // before Stage 2 moves this server-side; `list` is restricted to admins to prevent dumping
-    // all admin emails.
-    // NOTE: Client-side unauthenticated whitelist checks (AuthScreens.kt) and client-side
-    // listing of all admin emails for urgent alerts (GrievanceModule.kt) should be moved to
-    // Cloud Functions to avoid exposing admin email existence or requiring client-side reads.
+    // Admins: Temporarily readable without auth so AdminLoginScreen's Role Dropdown can list
+    // active officials before sign-in; documents contain only public official directory fields
+    // (email, name, role, designation, scope, phone, isActive). Stage 5 can gate this behind
+    // `@iiitg.ac.in` auth. Only SUPER_ADMIN can create/update/delete officials (no self-delete).
     match /admins/{email} {
-      allow get: if true;
-      allow list: if isAdmin();
-      allow write: if false;
+      allow read: if true;
+      allow create, update: if isSuperAdmin() && isValidAdminProfile(request.resource.data, email);
+      allow delete: if isSuperAdmin() && email.lower() != authEmail();
     }
 
-    // Grievances: Students read/create their own; admins read all and update status only.
+    // Audit Logs: Immutable admin activity trail; readable only by SUPER_ADMIN, DEAN, REGISTRAR.
+    match /audit_logs/{logId} {
+      allow read: if canViewAuditLogs();
+      allow create: if isActiveAdmin() &&
+                    isValidAuditLog(request.resource.data) &&
+                    request.resource.data.actorEmail == authEmail() &&
+                    isRecentTimestamp(request.resource.data.timestamp);
+      allow update, delete: if false;
+    }
+
+    // Grievances: Students read/create their own; grievance-scoped admins read all and update
+    // status plus optional review metadata (`adminRemark`, `reviewedBy`, `reviewedAt`).
     // NOTE: Cross-user frequency lookup in GrievanceForm (GrievanceModule.kt) should move
     // to a Cloud Function trigger so students cannot query other students' private complaints.
     match /all_grievances/{docId} {
-      allow read: if isAdmin() || isDocOwnerByEmail();
+      allow read: if canManageGrievances() || isDocOwnerByEmail();
       allow create: if isCampusUser() &&
                     isValidGrievance(request.resource.data) &&
+                    hasExactFields([
+                      'category', 'annex', 'problemType', 'location', 'description',
+                      'userEmail', 'status', 'isUrgent', 'urgencyReason', 'timestamp'
+                    ]) &&
                     request.resource.data.userEmail == authEmail() &&
                     request.resource.data.status == 'Pending' &&
                     isRecentTimestamp(request.resource.data.timestamp);
-      allow update: if isAdmin() &&
+      allow update: if canManageGrievances() &&
                     isValidGrievance(request.resource.data) &&
                     areImmutableFieldsUnchanged([
                       'category', 'annex', 'problemType', 'location', 'description',
@@ -334,42 +486,48 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // Urgent Alerts: Admin-only read/update/delete; campus users may submit urgent alerts for themselves.
+    // Urgent Alerts: Grievance-scoped admin read/update/delete; campus users submit for themselves.
     match /urgent_alerts/{docId} {
-      allow read: if isAdmin();
+      allow read: if canManageGrievances();
       allow create: if isCampusUser() &&
                     isValidGrievance(request.resource.data) &&
+                    hasExactFields([
+                      'category', 'annex', 'problemType', 'location', 'description',
+                      'userEmail', 'status', 'isUrgent', 'urgencyReason', 'timestamp'
+                    ]) &&
                     request.resource.data.userEmail == authEmail() &&
                     request.resource.data.status == 'Pending' &&
                     request.resource.data.isUrgent == true &&
                     isRecentTimestamp(request.resource.data.timestamp);
-      allow update: if isAdmin() &&
+      allow update: if canManageGrievances() &&
                     isValidGrievance(request.resource.data) &&
                     areImmutableFieldsUnchanged([
                       'category', 'annex', 'problemType', 'location', 'description',
                       'userEmail', 'isUrgent', 'urgencyReason', 'timestamp'
                     ]);
-      allow delete: if isAdmin();
+      allow delete: if canManageGrievances();
     }
 
-    // Mess Menu: Campus users read; admins write specific weekday documents.
+    // Mess Menu: Campus users read; mess-scoped admins write specific weekday documents.
     match /mess_menu/{day} {
       allow read: if isCampusUser();
-      allow create, update: if isAdmin() &&
+      allow create, update: if canManageMess() &&
                             day in ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'] &&
                             isValidMessMenu(request.resource.data);
-      allow delete: if isAdmin();
+      allow delete: if canManageMess();
     }
 
-    // Mess Rebates: Owner or admin read; owner creates Pending & may cancel Pending; admin approves/rejects.
+    // Mess Rebates: Owner or mess-scoped admin read; owner creates/cancels Pending;
+    // mess-scoped admin approves/rejects with optional review metadata.
     match /mess_rebates/{docId} {
-      allow read: if isAdmin() || isDocOwnerByEmail();
+      allow read: if canManageMess() || isDocOwnerByEmail();
       allow create: if isCampusUser() &&
                     isValidMessRebate(request.resource.data) &&
+                    hasExactFields(['from', 'to', 'reason', 'userEmail', 'status', 'timestamp']) &&
                     request.resource.data.userEmail == authEmail() &&
                     request.resource.data.status == 'Pending' &&
                     isRecentTimestamp(request.resource.data.timestamp);
-      allow update: if isAdmin() &&
+      allow update: if canManageMess() &&
                     isValidMessRebate(request.resource.data) &&
                     areImmutableFieldsUnchanged(['from', 'to', 'reason', 'userEmail', 'timestamp']) &&
                     resource.data.status == 'Pending' &&
@@ -377,15 +535,17 @@ service cloud.firestore {
       allow delete: if isDocOwnerByEmail() && resource.data.status == 'Pending';
     }
 
-    // Hostel Leaves: Owner or admin read; owner creates Pending & may withdraw Pending; admin approves/rejects.
+    // Hostel Leaves: Owner or leave-scoped admin read; owner creates/withdraws Pending;
+    // leave-scoped admin approves/rejects with optional review metadata.
     match /leaves/{docId} {
-      allow read: if isAdmin() || isDocOwnerByEmail();
+      allow read: if canManageLeaves() || isDocOwnerByEmail();
       allow create: if isCampusUser() &&
                     isValidLeave(request.resource.data) &&
+                    hasExactFields(['destination', 'departureDate', 'parentContact', 'userEmail', 'status', 'timestamp']) &&
                     request.resource.data.userEmail == authEmail() &&
                     request.resource.data.status == 'Pending' &&
                     isRecentTimestamp(request.resource.data.timestamp);
-      allow update: if isAdmin() &&
+      allow update: if canManageLeaves() &&
                     isValidLeave(request.resource.data) &&
                     areImmutableFieldsUnchanged(['destination', 'departureDate', 'parentContact', 'userEmail', 'timestamp']) &&
                     resource.data.status == 'Pending' &&
@@ -418,28 +578,28 @@ service cloud.firestore {
       allow delete: if isDocOwnerByEmail();
     }
 
-    // Notices: Campus users read; admins create/update/delete.
+    // Notices: Campus users read; notice-scoped admins create/update/delete.
     match /notices/{docId} {
       allow read: if isCampusUser();
-      allow create: if isAdmin() &&
+      allow create: if canManageNotices() &&
                     isValidNotice(request.resource.data) &&
                     isRecentTimestamp(request.resource.data.timestamp);
-      allow update: if isAdmin() &&
+      allow update: if canManageNotices() &&
                     isValidNotice(request.resource.data) &&
                     areImmutableFieldsUnchanged(['timestamp']);
-      allow delete: if isAdmin();
+      allow delete: if canManageNotices();
     }
 
-    // Campus Calendar: Campus users read; admins create/update/delete.
+    // Campus Calendar: Campus users read; calendar-scoped admins create/update/delete.
     match /campus_calendar/{docId} {
       allow read: if isCampusUser();
-      allow create: if isAdmin() &&
+      allow create: if canManageCalendar() &&
                     isValidCalendarEvent(request.resource.data) &&
                     request.resource.data.userEmail == authEmail();
-      allow update: if isAdmin() &&
+      allow update: if canManageCalendar() &&
                     isValidCalendarEvent(request.resource.data) &&
                     areImmutableFieldsUnchanged(['userEmail']);
-      allow delete: if isAdmin();
+      allow delete: if canManageCalendar();
     }
 
     // User Personal Events: Owner-only CRUD.
@@ -454,17 +614,17 @@ service cloud.firestore {
       allow delete: if isDocOwnerByEmail();
     }
 
-    // Phone & Hostel Directories: Campus users read; admins manage entries.
+    // Campus & Hostel Directories: Campus users read; role-scoped admins manage entries.
     match /directory/{docId} {
       allow read: if isCampusUser();
-      allow create, update: if isAdmin() && isValidDirectoryContact(request.resource.data);
-      allow delete: if isAdmin();
+      allow create, update: if canManageCampusDirectory() && isValidDirectoryContact(request.resource.data);
+      allow delete: if canManageCampusDirectory();
     }
 
     match /hostel_directory/{docId} {
       allow read: if isCampusUser();
-      allow create, update: if isAdmin() && isValidDirectoryContact(request.resource.data);
-      allow delete: if isAdmin();
+      allow create, update: if canManageHostelDirectory() && isValidDirectoryContact(request.resource.data);
+      allow delete: if canManageHostelDirectory();
     }
 
     // Student Goals: Legacy/external collection; owner-only read/write for verified campus users.

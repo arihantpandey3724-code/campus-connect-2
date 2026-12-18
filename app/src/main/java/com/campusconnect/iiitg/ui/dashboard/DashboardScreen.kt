@@ -15,7 +15,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
+import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
@@ -32,7 +34,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 @Composable
-fun DashboardScreen(userEmail: String, onNavigate: (String) -> Unit, onLock: () -> Unit, onLogout: () -> Unit) {
+fun DashboardScreen(
+    userEmail: String,
+    onNavigate: (String) -> Unit,
+    onLock: () -> Unit,
+    onLogout: () -> Unit,
+    onReturnToAdminConsole: (() -> Unit)? = null
+) {
     Column(modifier = Modifier.padding(16.dp).fillMaxSize()) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -44,6 +52,19 @@ fun DashboardScreen(userEmail: String, onNavigate: (String) -> Unit, onLock: () 
                 Text(userEmail.substringBefore("@"), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
             }
             IconButton(onClick = onLogout) { Icon(imageVector = Icons.AutoMirrored.Filled.ExitToApp, contentDescription = "Logout", tint = Color.Red) }
+        }
+
+        if (onReturnToAdminConsole != null) {
+            Spacer(modifier = Modifier.height(12.dp))
+            Button(
+                onClick = onReturnToAdminConsole,
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(10.dp)
+            ) {
+                Icon(Icons.Default.AdminPanelSettings, contentDescription = null)
+                Spacer(Modifier.width(8.dp))
+                Text("Return to Admin Console")
+            }
         }
 
         Spacer(modifier = Modifier.height(24.dp))

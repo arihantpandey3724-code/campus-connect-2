@@ -1,5 +1,7 @@
 package com.campusconnect.iiitg.data.repository
 
+import com.campusconnect.iiitg.model.AdminProfile
+import com.campusconnect.iiitg.model.AdminRole
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.firestore.FirebaseFirestore
@@ -7,7 +9,8 @@ import kotlinx.coroutines.tasks.await
 
 class AuthRepository(
     private val auth: FirebaseAuth = FirebaseAuth.getInstance(),
-    private val db: FirebaseFirestore = FirebaseFirestore.getInstance()
+    private val db: FirebaseFirestore = FirebaseFirestore.getInstance(),
+    private val adminRepository: AdminRepository = AdminRepository(db)
 ) {
     fun currentVerifiedUser(): FirebaseUser? {
         val user = auth.currentUser
@@ -22,12 +25,10 @@ class AuthRepository(
         }.getOrElse { currentVerifiedUser() }
     }
 
-    suspend fun checkIsAdmin(email: String?): Boolean {
-        val clean = email?.trim()?.lowercase().orEmpty()
-        if (clean.isEmpty()) return false
+    suspend fun getAdminProfile(email: String?): AdminProfile? {
         return runCatching {
-            db.collection("admins").document(clean).get().await().exists()
-        }.getOrDefault(false)
+            adminRepository.getAdminProfile(email)
+        }.getOrNull()
     }
 
     suspend fun login(email: String, password: String): Result<FirebaseUser> {
@@ -41,6 +42,39 @@ class AuthRepository(
                 auth.signOut()
                 throw IllegalStateException("Verify your email first!")
             }
+        }
+    }
+
+    suspend fun loginAsAdmin(
+        email: String,
+        password: String,
+        expectedRole: AdminRole?
+    ): Result<AdminProfile> {
+        val cleanEmail = email.trim().lowercase()
+        return runCatching {
+            val result = auth.signInWithEmailAndPassword(cleanEmail, password).await()
+            val user = result.user
+            if (user == null || !user.isEmailVerified) {
+                auth.signOut()
+                throw IllegalStateException("Verify your email first!")
+            }
+
+            val profile = adminRepository.getAdminProfile(cleanEmail)
+            if (profile == null) {
+                auth.signOut()
+                throw IllegalStateException("Access Denied: No administrative privileges assigned to this account.")
+            }
+            if (!profile.isActive) {
+                auth.signOut()
+                throw IllegalStateException("Access Denied: This administrative account is deactivated.")
+            }
+            if (expectedRole != null && !profile.isLegacyDoc && profile.role != expectedRole) {
+                auth.signOut()
+                throw IllegalStateException(
+                    "Role mismatch: This account is assigned as ${profile.role.displayName}, not ${expectedRole.displayName}."
+                )
+            }
+            profile
         }
     }
 

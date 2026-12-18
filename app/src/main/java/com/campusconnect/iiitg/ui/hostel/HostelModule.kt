@@ -188,6 +188,11 @@ fun AdminLeaveCard(leave: Map<String, Any>, isAdmin: Boolean, hostelViewModel: H
             Spacer(Modifier.height(8.dp))
             Text("Departure: ${leave["departureDate"]}")
             Text("Parent: ${leave["parentContact"]}")
+            val remark = leave["adminRemark"]?.toString().orEmpty()
+            if (remark.isNotBlank()) {
+                Spacer(Modifier.height(4.dp))
+                Text("Remark: $remark", fontSize = 12.sp, color = MaterialTheme.colorScheme.primary)
+            }
 
             if (isAdmin && status == "Pending") {
                 Row(modifier = Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

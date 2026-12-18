@@ -11,10 +11,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -22,6 +24,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -98,7 +101,10 @@ fun AuthGate(onSuccess: () -> Unit, onLogout: () -> Unit) {
 }
 
 @Composable
-fun ManualLoginScreen(sessionViewModel: AppSessionViewModel) {
+fun ManualLoginScreen(
+    sessionViewModel: AppSessionViewModel,
+    onOpenAdminPortal: () -> Unit = {}
+) {
     var isSignUp by remember { mutableStateOf(false) }
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
@@ -117,7 +123,7 @@ fun ManualLoginScreen(sessionViewModel: AppSessionViewModel) {
         Spacer(Modifier.height(24.dp))
 
         Text(
-            text = "Sign in with your official @iiitg.ac.in account. For administrative access, contact IIITG Administration / IT Cell.",
+            text = "Sign in with your official @iiitg.ac.in account. For administrative access, use the Official / Admin Portal below.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.primary,
             fontWeight = FontWeight.Medium,
@@ -128,7 +134,7 @@ fun ManualLoginScreen(sessionViewModel: AppSessionViewModel) {
         if (!isLinkSent) {
             Card(modifier = Modifier.fillMaxWidth(), elevation = CardDefaults.cardElevation(4.dp)) {
                 Column(modifier = Modifier.padding(24.dp)) {
-                    Text(text = if (isSignUp) "New Account" else "Official Login", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                    Text(text = if (isSignUp) "New Account" else "Student Login", fontWeight = FontWeight.Bold, fontSize = 18.sp)
                     Spacer(Modifier.height(16.dp))
 
                     OutlinedTextField(
@@ -219,6 +225,18 @@ fun ManualLoginScreen(sessionViewModel: AppSessionViewModel) {
                         Text(if (isSignUp) "Already have an account? Login" else "New Member? Register Here")
                     }
                 }
+            }
+
+            Spacer(Modifier.height(20.dp))
+
+            OutlinedButton(
+                onClick = onOpenAdminPortal,
+                modifier = Modifier.fillMaxWidth().height(50.dp),
+                shape = RoundedCornerShape(12.dp)
+            ) {
+                Icon(Icons.Default.AdminPanelSettings, contentDescription = null)
+                Spacer(Modifier.width(8.dp))
+                Text("Official / Admin Portal Login", fontWeight = FontWeight.SemiBold)
             }
         } else {
             Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Color(0xFFE3F2FD))) {

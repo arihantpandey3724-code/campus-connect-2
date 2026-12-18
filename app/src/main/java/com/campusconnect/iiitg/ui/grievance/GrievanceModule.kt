@@ -352,6 +352,16 @@ fun GrievanceTicketCard(data: Map<String, Any>, isAdmin: Boolean, grievanceViewM
                 style = MaterialTheme.typography.bodyMedium
             )
 
+            val remark = data["adminRemark"]?.toString().orEmpty()
+            if (remark.isNotBlank()) {
+                Text(
+                    text = "Official Remark: $remark",
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(bottom = 6.dp)
+                )
+            }
+
             if (isAdmin) {
                 Text("Filed by: ${data["userEmail"]}", fontSize = 10.sp, color = Color.Gray)
 
