@@ -22,7 +22,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -31,7 +30,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -41,35 +40,21 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.campusconnect.iiitg.model.Notice
-import com.google.firebase.firestore.FirebaseFirestore
-import com.google.firebase.firestore.Query
-import com.google.firebase.firestore.toObject
-import java.time.LocalDate
+import com.campusconnect.iiitg.viewmodel.NoticeViewModel
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun NoticeBoardModule(isAdmin: Boolean, onBack: () -> Unit) {
-    val db = FirebaseFirestore.getInstance()
-    var notices by remember { mutableStateOf<List<Notice>>(emptyList()) }
+fun NoticeBoardModule(
+    isAdmin: Boolean,
+    onBack: () -> Unit,
+    noticeViewModel: NoticeViewModel = viewModel()
+) {
+    val uiState by noticeViewModel.uiState.collectAsState()
     var showAddDialog by remember { mutableStateOf(false) }
-    var isLoading by remember { mutableStateOf(true) }
 
-    // Form States for Admin
     var nTitle by remember { mutableStateOf("") }
     var nContent by remember { mutableStateOf("") }
-
-    // Listen to Firestore
-    DisposableEffect(Unit) {
-        val listener = db.collection("notices").orderBy("timestamp", Query.Direction.DESCENDING)
-            .addSnapshotListener { snap, _ ->
-                notices = snap?.documents?.mapNotNull { doc ->
-                    doc.toObject<Notice>()?.copy(id = doc.id)
-                } ?: emptyList()
-                isLoading = false
-            }
-        onDispose { listener.remove() }
-    }
 
     if (showAddDialog) {
         AlertDialog(
@@ -85,12 +70,7 @@ fun NoticeBoardModule(isAdmin: Boolean, onBack: () -> Unit) {
             confirmButton = {
                 Button(onClick = {
                     if (nTitle.isNotBlank()) {
-                        val notice = Notice(
-                            title = nTitle,
-                            content = nContent,
-                            date = LocalDate.now().toString()
-                        )
-                        db.collection("notices").add(notice)
+                        noticeViewModel.addNotice(nTitle, nContent)
                         showAddDialog = false
                         nTitle = ""; nContent = ""
                     }
@@ -106,7 +86,6 @@ fun NoticeBoardModule(isAdmin: Boolean, onBack: () -> Unit) {
             Text("Campus Notice Board", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
         }
 
-        // --- ADMIN ONLY BUTTON ---
         if (isAdmin) {
             Button(
                 onClick = { showAddDialog = true },
@@ -119,15 +98,15 @@ fun NoticeBoardModule(isAdmin: Boolean, onBack: () -> Unit) {
             }
         }
 
-        if (isLoading) {
+        if (uiState.isLoading) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
-        } else if (notices.isEmpty()) {
+        } else if (uiState.notices.isEmpty()) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("No active notices.", color = Color.Gray) }
         } else {
             LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                items(notices) { notice ->
+                items(uiState.notices) { notice ->
                     NoticeCard(notice, isAdmin) {
-                        db.collection("notices").document(notice.id).delete()
+                        noticeViewModel.deleteNotice(notice.id)
                     }
                 }
             }
@@ -140,7 +119,7 @@ fun NoticeCard(notice: Notice, isAdmin: Boolean, onDelete: () -> Unit) {
     Card(
         modifier = Modifier.fillMaxWidth(),
         elevation = CardDefaults.cardElevation(4.dp),
-        colors = CardDefaults.cardColors(containerColor = Color(0xFFFFF9C4)) // Light Yellow Note Paper style
+        colors = CardDefaults.cardColors(containerColor = Color(0xFFFFF9C4))
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {

@@ -1,7 +1,6 @@
 package com.campusconnect.iiitg.ui.academics
 
 import android.content.Context
-import android.content.Intent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,42 +28,28 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.campusconnect.iiitg.BuildConfig
 import com.campusconnect.iiitg.utils.safeShareText
-import com.google.ai.client.generativeai.GenerativeModel
-import kotlinx.coroutines.launch
+import com.campusconnect.iiitg.viewmodel.AcademicsViewModel
 
-// For sharing Study planner
 fun shareStudyPlan(context: Context, planText: String) {
     safeShareText(context, planText, "Share Study Plan via")
 }
 
 @Composable
-fun AIStudyPlanner() {
+fun AIStudyPlanner(academicsViewModel: AcademicsViewModel) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-
-    // Initialize Gemini 2.0 Flash
-    val generativeModel = remember {
-        GenerativeModel(
-            modelName = "gemini-2.5-flash",
-            apiKey = BuildConfig.GEMINI_API_KEY
-        )
-    }
-
+    val uiState by academicsViewModel.uiState.collectAsState()
     var userInput by remember { mutableStateOf("") }
-    var aiResponse by remember { mutableStateOf("") }
-    var isLoading by remember { mutableStateOf(false) }
 
     Column(
         modifier = Modifier
@@ -81,7 +66,6 @@ fun AIStudyPlanner() {
 
         Spacer(modifier = Modifier.height(8.dp))
 
-        // Input Field
         OutlinedTextField(
             value = userInput,
             onValueChange = { userInput = it },
@@ -93,34 +77,18 @@ fun AIStudyPlanner() {
 
         Spacer(modifier = Modifier.height(16.dp))
 
-        // Generate Button
         Button(
-            onClick = {
-                if (userInput.isNotBlank()) {
-                    isLoading = true
-                    scope.launch {
-                        try {
-                            val result = generativeModel.generateContent("Create a study plan for: $userInput")
-                            aiResponse = result.text ?: "No response received."
-                        } catch (e: Exception) {
-                            aiResponse = "Error: ${e.localizedMessage}"
-                        } finally {
-                            isLoading = false
-                        }
-                    }
-                }
-            },
-            modifier = Modifier.fillMaxWidth().height(56.dp), // Fixed height helps visibility
-            enabled = !isLoading,
+            onClick = { academicsViewModel.generateStudyPlan(userInput) },
+            modifier = Modifier.fillMaxWidth().height(56.dp),
+            enabled = !uiState.isGeneratingPlan,
             shape = RoundedCornerShape(12.dp),
             colors = ButtonDefaults.buttonColors(
                 containerColor = MaterialTheme.colorScheme.primary,
-                contentColor = MaterialTheme.colorScheme.onPrimary // Forces text/icon to be visible
+                contentColor = MaterialTheme.colorScheme.onPrimary
             )
         ) {
-            // We use a Box to keep things centered and stable
             Box(contentAlignment = Alignment.Center) {
-                if (isLoading) {
+                if (uiState.isGeneratingPlan) {
                     CircularProgressIndicator(
                         modifier = Modifier.size(24.dp),
                         color = MaterialTheme.colorScheme.onPrimary,
@@ -138,8 +106,7 @@ fun AIStudyPlanner() {
 
         Spacer(modifier = Modifier.height(24.dp))
 
-        // Result Area
-        if (aiResponse.isNotEmpty()) {
+        if (uiState.aiResponse.isNotEmpty()) {
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 elevation = CardDefaults.cardElevation(4.dp),
@@ -153,8 +120,7 @@ fun AIStudyPlanner() {
                     ) {
                         Text("Your Schedule", fontWeight = FontWeight.Bold)
 
-                        // --- THE SHARE BUTTON ---
-                        IconButton(onClick = { shareStudyPlan(context, aiResponse) }) {
+                        IconButton(onClick = { shareStudyPlan(context, uiState.aiResponse) }) {
                             Icon(
                                 imageVector = Icons.Default.Share,
                                 contentDescription = "Share",
@@ -165,7 +131,7 @@ fun AIStudyPlanner() {
 
                     HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
 
-                    Text(text = aiResponse, style = MaterialTheme.typography.bodyMedium)
+                    Text(text = uiState.aiResponse, style = MaterialTheme.typography.bodyMedium)
                 }
             }
         }

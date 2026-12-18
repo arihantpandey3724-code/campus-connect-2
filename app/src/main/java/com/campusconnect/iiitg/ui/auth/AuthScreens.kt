@@ -1,6 +1,5 @@
 package com.campusconnect.iiitg.ui.auth
 
-import android.content.Context
 import android.widget.Toast
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
@@ -45,8 +44,7 @@ import androidx.compose.ui.unit.sp
 import androidx.fragment.app.FragmentActivity
 import com.campusconnect.iiitg.R
 import com.campusconnect.iiitg.utils.showBiometricPrompt
-import com.google.firebase.auth.FirebaseAuth
-import com.google.firebase.firestore.FirebaseFirestore
+import com.campusconnect.iiitg.viewmodel.AppSessionViewModel
 
 @Composable
 fun AuthGate(onSuccess: () -> Unit, onLogout: () -> Unit) {
@@ -100,7 +98,7 @@ fun AuthGate(onSuccess: () -> Unit, onLogout: () -> Unit) {
 }
 
 @Composable
-fun ManualLoginScreen(onLoginSuccess: () -> Unit) {
+fun ManualLoginScreen(sessionViewModel: AppSessionViewModel) {
     var isSignUp by remember { mutableStateOf(false) }
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
@@ -108,8 +106,6 @@ fun ManualLoginScreen(onLoginSuccess: () -> Unit) {
     var isLinkSent by remember { mutableStateOf(false) }
 
     val context = LocalContext.current
-    val auth = remember { FirebaseAuth.getInstance() }
-    val db = remember { FirebaseFirestore.getInstance() }
 
     Column(
         modifier = Modifier.fillMaxSize().padding(32.dp).verticalScroll(rememberScrollState()),
@@ -158,13 +154,15 @@ fun ManualLoginScreen(onLoginSuccess: () -> Unit) {
                         Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
                             TextButton(onClick = {
                                 if (email.isNotEmpty()) {
-                                    auth.sendPasswordResetEmail(email)
-                                        .addOnSuccessListener {
+                                    sessionViewModel.sendPasswordReset(
+                                        email = email,
+                                        onSuccess = {
                                             Toast.makeText(context, "Reset link sent!", Toast.LENGTH_SHORT).show()
+                                        },
+                                        onError = { err ->
+                                            Toast.makeText(context, err, Toast.LENGTH_SHORT).show()
                                         }
-                                        .addOnFailureListener { e ->
-                                            Toast.makeText(context, e.localizedMessage ?: "Failed to send reset link", Toast.LENGTH_SHORT).show()
-                                        }
+                                    )
                                 } else {
                                     Toast.makeText(context, "Enter email first", Toast.LENGTH_SHORT).show()
                                 }
@@ -186,23 +184,28 @@ fun ManualLoginScreen(onLoginSuccess: () -> Unit) {
                             val cleanEmail = email.trim().lowercase()
 
                             if (isSignUp) {
-                                if (cleanEmail.endsWith("@iiitg.ac.in")) {
-                                    proceedToRegister(cleanEmail, password, auth, context, { isLoading = false; isLinkSent = true }, { isLoading = false })
-                                } else {
-                                    db.collection("admins").document(cleanEmail).get().addOnSuccessListener { doc ->
-                                        if (doc.exists()) {
-                                            proceedToRegister(cleanEmail, password, auth, context, { isLoading = false; isLinkSent = true }, { isLoading = false })
-                                        } else {
-                                            isLoading = false
-                                            Toast.makeText(context, "Registration denied: Unauthorized domain.", Toast.LENGTH_LONG).show()
-                                        }
-                                    }.addOnFailureListener {
+                                sessionViewModel.registerWithEmail(
+                                    email = cleanEmail,
+                                    password = password,
+                                    onSuccess = {
                                         isLoading = false
-                                        Toast.makeText(context, "Whitelist check failed.", Toast.LENGTH_SHORT).show()
+                                        isLinkSent = true
+                                    },
+                                    onError = { err ->
+                                        isLoading = false
+                                        Toast.makeText(context, err, Toast.LENGTH_LONG).show()
                                     }
-                                }
+                                )
                             } else {
-                                attemptFirebaseLogin(cleanEmail, password, auth, onLoginSuccess, context) { isLoading = false }
+                                sessionViewModel.loginWithEmail(
+                                    email = cleanEmail,
+                                    password = password,
+                                    onSuccess = { isLoading = false },
+                                    onError = { err ->
+                                        isLoading = false
+                                        Toast.makeText(context, err, Toast.LENGTH_LONG).show()
+                                    }
+                                )
                             }
                         },
                         modifier = Modifier.fillMaxWidth().height(50.dp),
@@ -229,7 +232,7 @@ fun ManualLoginScreen(onLoginSuccess: () -> Unit) {
 
                     Button(
                         onClick = {
-                            auth.signOut()
+                            sessionViewModel.logout()
                             isLinkSent = false
                             isSignUp = false
                             Toast.makeText(context, "Verification step done. Please login.", Toast.LENGTH_SHORT).show()
@@ -242,56 +245,4 @@ fun ManualLoginScreen(onLoginSuccess: () -> Unit) {
             }
         }
     }
-}
-
-private fun proceedToRegister(
-    email: String,
-    pass: String,
-    auth: FirebaseAuth,
-    context: Context,
-    onSuccess: () -> Unit,
-    onFailure: () -> Unit
-) {
-    auth.createUserWithEmailAndPassword(email, pass)
-        .addOnSuccessListener { result ->
-            result.user?.sendEmailVerification()
-                ?.addOnSuccessListener {
-                    auth.signOut()
-                    onSuccess()
-                }
-                ?.addOnFailureListener { e ->
-                    auth.signOut()
-                    Toast.makeText(context, e.localizedMessage ?: "Failed to send verification email", Toast.LENGTH_LONG).show()
-                    onFailure()
-                }
-        }
-        .addOnFailureListener {
-            Toast.makeText(context, it.localizedMessage ?: "Registration failed", Toast.LENGTH_LONG).show()
-            onFailure()
-        }
-}
-
-private fun attemptFirebaseLogin(
-    email: String,
-    pass: String,
-    auth: FirebaseAuth,
-    onSuccess: () -> Unit,
-    context: Context,
-    onDone: () -> Unit
-) {
-    auth.signInWithEmailAndPassword(email, pass)
-        .addOnSuccessListener { result ->
-            if (result.user?.isEmailVerified == true) {
-                onDone()
-                onSuccess()
-            } else {
-                auth.signOut()
-                onDone()
-                Toast.makeText(context, "Verify your email first!", Toast.LENGTH_SHORT).show()
-            }
-        }
-        .addOnFailureListener {
-            onDone()
-            Toast.makeText(context, it.localizedMessage ?: "Login failed", Toast.LENGTH_LONG).show()
-        }
 }

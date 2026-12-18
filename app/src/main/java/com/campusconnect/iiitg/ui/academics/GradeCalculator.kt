@@ -24,6 +24,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.campusconnect.iiitg.domain.AcademicCalculators
 
 @Composable
 fun GradeCalculator() {
@@ -31,15 +32,12 @@ fun GradeCalculator() {
     var creditsDone by remember { mutableStateOf("") }
     var targetCpi by remember { mutableStateOf("") }
     var calculationResult by remember { mutableStateOf("") }
-
-    // 1. ADD THE STATE VARIABLE HERE
-    var totalProgramCredits by remember { mutableStateOf("160") } // Default to 160
+    var totalProgramCredits by remember { mutableStateOf("160") }
 
     Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
         Text("SPI/CPI Goal Setting", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
         Spacer(Modifier.height(16.dp))
 
-        // 2. ADD THE TEXTFIELD TO YOUR UI HERE
         OutlinedTextField(
             value = totalProgramCredits,
             onValueChange = { totalProgramCredits = it },
@@ -57,21 +55,12 @@ fun GradeCalculator() {
 
         Button(
             onClick = {
-                val cur = currentCpi.toDoubleOrNull() ?: 0.0
-                val done = creditsDone.toDoubleOrNull() ?: 0.0
-                val target = targetCpi.toDoubleOrNull() ?: 0.0
-
-                // 3. UPDATE THE CALCULATION LOGIC HERE
-                val totalCredits = totalProgramCredits.toDoubleOrNull() ?: 160.0
-                val remaining = totalCredits - done
-
-                if (remaining <= 0) {
-                    calculationResult = "You have already completed the credits!"
-                } else {
-                    val neededSPI = ((target * totalCredits) - (cur * done)) / remaining
-                    calculationResult = if (neededSPI > 10.0) "Impossible Target (Need > 10 SPI)"
-                    else "You need an average of ${String.format("%.2f", neededSPI)} SPI in remaining semesters."
-                }
+                calculationResult = AcademicCalculators.calculateRequiredSpiMessage(
+                    currentCpiText = currentCpi,
+                    creditsDoneText = creditsDone,
+                    targetCpiText = targetCpi,
+                    totalProgramCreditsText = totalProgramCredits
+                )
             },
             modifier = Modifier.fillMaxWidth().padding(top = 16.dp)
         ) { Text("Check Feasibility") }

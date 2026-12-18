@@ -18,13 +18,12 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -34,10 +33,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.campusconnect.iiitg.model.Contact
-import com.google.firebase.Firebase
-import com.google.firebase.firestore.firestore
-import com.google.firebase.firestore.toObject
+import com.campusconnect.iiitg.viewmodel.DirectoryViewModel
 
 @Composable
 fun DirectorySection(
@@ -49,13 +47,12 @@ fun DirectorySection(
     saveToast: String,
     deleteToast: String,
     accentColor: Color,
-    containerColor: Color
+    containerColor: Color,
+    directoryViewModel: DirectoryViewModel = viewModel(key = collectionName)
 ) {
     val context = LocalContext.current
-    val db = Firebase.firestore
-    val contacts = remember { mutableStateListOf<Contact>() }
+    val uiState by directoryViewModel.uiState.collectAsState()
     var searchQuery by remember { mutableStateOf("") }
-    var isLoading by remember { mutableStateOf(true) }
 
     var nName by remember { mutableStateOf("") }
     var nRole by remember { mutableStateOf("") }
@@ -63,23 +60,11 @@ fun DirectorySection(
     var nEmail by remember { mutableStateOf("") }
 
     DisposableEffect(collectionName) {
-        val listener = db.collection(collectionName).orderBy("name")
-            .addSnapshotListener { snapshot, e ->
-                if (e != null) {
-                    isLoading = false
-                    return@addSnapshotListener
-                }
-                contacts.clear()
-                snapshot?.documents?.forEach { doc ->
-                    val contact = doc.toObject<Contact>()?.copy(id = doc.id)
-                    if (contact != null) contacts.add(contact)
-                }
-                isLoading = false
-            }
-        onDispose { listener.remove() }
+        directoryViewModel.startObserving(collectionName)
+        onDispose { directoryViewModel.stopObserving() }
     }
 
-    val filteredContacts = contacts.filter {
+    val filteredContacts = uiState.contacts.filter {
         it.name.contains(searchQuery, ignoreCase = true) || it.role.contains(searchQuery, ignoreCase = true)
     }
 
@@ -99,11 +84,10 @@ fun DirectorySection(
                         onClick = {
                             if (nName.isNotBlank()) {
                                 val newContact = Contact(name = nName, role = nRole, phone = nPhone, email = nEmail)
-                                db.collection(collectionName).add(newContact)
-                                    .addOnSuccessListener {
-                                        nName = ""; nRole = ""; nPhone = ""; nEmail = ""
-                                        Toast.makeText(context, saveToast, Toast.LENGTH_SHORT).show()
-                                    }
+                                directoryViewModel.addContact(collectionName, newContact) {
+                                    nName = ""; nRole = ""; nPhone = ""; nEmail = ""
+                                    Toast.makeText(context, saveToast, Toast.LENGTH_SHORT).show()
+                                }
                             }
                         },
                         modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
@@ -122,7 +106,7 @@ fun DirectorySection(
             shape = RoundedCornerShape(12.dp)
         )
 
-        if (isLoading) {
+        if (uiState.isLoading) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator()
             }
@@ -133,8 +117,9 @@ fun DirectorySection(
                         contact = contact,
                         isAdmin = isAdmin,
                         onDelete = {
-                            db.collection(collectionName).document(contact.id).delete()
-                                .addOnSuccessListener { Toast.makeText(context, deleteToast, Toast.LENGTH_SHORT).show() }
+                            directoryViewModel.deleteContact(collectionName, contact.id) {
+                                Toast.makeText(context, deleteToast, Toast.LENGTH_SHORT).show()
+                            }
                         }
                     )
                 }

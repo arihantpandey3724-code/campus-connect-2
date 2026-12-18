@@ -27,9 +27,16 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.campusconnect.iiitg.viewmodel.AcademicsViewModel
 
 @Composable
-fun AcademicsModule(isAdminUser: Boolean, onBack: () -> Unit) {
+fun AcademicsModule(
+    isAdminUser: Boolean,
+    userEmail: String,
+    onBack: () -> Unit,
+    academicsViewModel: AcademicsViewModel = viewModel()
+) {
     var selectedTab by remember { mutableIntStateOf(0) }
     val tabs = listOf("Study AI", "GPA Calc", "Courses", "Attendance", "Directory")
 
@@ -76,10 +83,10 @@ fun AcademicsModule(isAdminUser: Boolean, onBack: () -> Unit) {
 
         Box(modifier = Modifier.weight(1f)) {
             when (selectedTab) {
-                0 -> AIStudyPlanner()
+                0 -> AIStudyPlanner(academicsViewModel)
                 1 -> GradeCalculator()
-                2 -> CourseManager()
-                3 -> AttendanceTab()
+                2 -> CourseManager(userEmail, academicsViewModel)
+                3 -> AttendanceTab(userEmail, academicsViewModel)
                 4 -> PhoneDirectory(isAdmin = isAdminUser)
             }
         }

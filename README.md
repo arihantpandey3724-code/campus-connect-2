@@ -22,9 +22,12 @@ Official campus utility and student services Android application for **Indian In
 ```text
 CampusConnectIIITG/
 ├── app/src/main/java/com/campusconnect/iiitg/
-│   ├── MainActivity.kt                  # App entry & Auth/Module router
+│   ├── MainActivity.kt                  # App entry & session router
 │   ├── model/Models.kt                  # Notice & Contact data models
-│   ├── utils/                           # BiometricHelper, IntentUtils
+│   ├── domain/AcademicCalculators.kt    # Pure SPI/CPI & 75% attendance logic
+│   ├── data/repository/                 # Firebase Auth, Firestore & Gemini repositories
+│   ├── viewmodel/                       # StateFlow ViewModels per module
+│   ├── utils/                           # BiometricHelper, IntentUtils, DateUtils
 │   └── ui/
 │       ├── auth/                        # AuthGate & ManualLoginScreen
 │       ├── dashboard/                   # DashboardScreen

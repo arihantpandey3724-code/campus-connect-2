@@ -39,6 +39,7 @@ import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -51,73 +52,50 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.google.firebase.Timestamp
-import com.google.firebase.auth.FirebaseAuth
-import com.google.firebase.firestore.FirebaseFirestore
-import com.google.firebase.firestore.ListenerRegistration
-import com.google.firebase.firestore.Query
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.campusconnect.iiitg.viewmodel.MessViewModel
 import java.time.Instant.ofEpochMilli
 import java.time.ZoneId
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun MessModule(isAdmin: Boolean, onBack: () -> Unit) {
+fun MessModule(
+    isAdmin: Boolean,
+    userEmail: String,
+    onBack: () -> Unit,
+    messViewModel: MessViewModel = viewModel()
+) {
     var selectedTab by remember { mutableIntStateOf(0) }
     val days = listOf("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
     var selectedDay by remember { mutableStateOf("Monday") }
 
-    val db = FirebaseFirestore.getInstance()
     val context = LocalContext.current
-    val userEmail = FirebaseAuth.getInstance().currentUser?.email ?: "Unknown"
-
-    var breakfast by remember { mutableStateOf("") }
-    var lunch by remember { mutableStateOf("") }
-    var dinner by remember { mutableStateOf("") }
+    val uiState by messViewModel.uiState.collectAsState()
 
     var rebateFrom by remember { mutableStateOf("") }
     var rebateTo by remember { mutableStateOf("") }
     var rebateReason by remember { mutableStateOf("") }
-    var rebateHistory by remember { mutableStateOf<List<Map<String, Any>>>(emptyList()) }
 
     var showDatePicker by remember { mutableStateOf(false) }
     var activeDateField by remember { mutableStateOf("from") }
     val datePickerState = rememberDatePickerState()
 
     LaunchedEffect(selectedDay) {
-        db.collection("mess_menu").document(selectedDay).get()
-            .addOnSuccessListener { doc ->
-                if (doc.exists()) {
-                    breakfast = doc.getString("breakfast") ?: ""
-                    lunch = doc.getString("lunch") ?: ""
-                    dinner = doc.getString("dinner") ?: ""
-                }
-            }
+        messViewModel.loadMenu(selectedDay)
+    }
+
+    LaunchedEffect(uiState.errorMessage) {
+        uiState.errorMessage?.let { msg ->
+            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+            messViewModel.clearError()
+        }
     }
 
     DisposableEffect(selectedTab, isAdmin, userEmail) {
-        var listener: ListenerRegistration? = null
         if (selectedTab == 2) {
-            val query = if (isAdmin) {
-                db.collection("mess_rebates")
-            } else {
-                db.collection("mess_rebates").whereEqualTo("userEmail", userEmail)
-            }
-
-            listener = query.orderBy("timestamp", Query.Direction.DESCENDING)
-                .addSnapshotListener { snap, error ->
-                    if (error != null) {
-                        Toast.makeText(context, error.localizedMessage ?: "Failed to load rebate history", Toast.LENGTH_SHORT).show()
-                        return@addSnapshotListener
-                    }
-                    if (snap != null) {
-                        rebateHistory = snap.documents.map { doc ->
-                            val data = doc.data ?: emptyMap<String, Any>()
-                            data + ("docId" to doc.id)
-                        }
-                    }
-                }
+            messViewModel.startObservingRebates(isAdmin, userEmail)
         }
-        onDispose { listener?.remove() }
+        onDispose { messViewModel.stopObservingRebates() }
     }
 
     if (showDatePicker) {
@@ -158,14 +136,37 @@ fun MessModule(isAdmin: Boolean, onBack: () -> Unit) {
                 Spacer(Modifier.height(24.dp))
                 Text(text = if (isAdmin) "Admin Mode: Editing $selectedDay" else "$selectedDay's Menu", style = MaterialTheme.typography.titleLarge)
                 Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
-                    OutlinedTextField(value = breakfast, onValueChange = { if (isAdmin) breakfast = it }, label = { Text("Breakfast") }, modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp), readOnly = !isAdmin)
-                    OutlinedTextField(value = lunch, onValueChange = { if (isAdmin) lunch = it }, label = { Text("Lunch") }, modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp), readOnly = !isAdmin)
-                    OutlinedTextField(value = dinner, onValueChange = { if (isAdmin) dinner = it }, label = { Text("Dinner") }, modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp), readOnly = !isAdmin)
+                    OutlinedTextField(
+                        value = uiState.breakfast,
+                        onValueChange = { if (isAdmin) messViewModel.updateMenuFields(it, uiState.lunch, uiState.dinner) },
+                        label = { Text("Breakfast") },
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                        readOnly = !isAdmin
+                    )
+                    OutlinedTextField(
+                        value = uiState.lunch,
+                        onValueChange = { if (isAdmin) messViewModel.updateMenuFields(uiState.breakfast, it, uiState.dinner) },
+                        label = { Text("Lunch") },
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                        readOnly = !isAdmin
+                    )
+                    OutlinedTextField(
+                        value = uiState.dinner,
+                        onValueChange = { if (isAdmin) messViewModel.updateMenuFields(uiState.breakfast, uiState.lunch, it) },
+                        label = { Text("Dinner") },
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                        readOnly = !isAdmin
+                    )
                     if (isAdmin) {
-                        Button(onClick = {
-                            val updatedMenu = hashMapOf<String, Any>("breakfast" to breakfast, "lunch" to lunch, "dinner" to dinner)
-                            db.collection("mess_menu").document(selectedDay).set(updatedMenu).addOnSuccessListener { Toast.makeText(context, "Menu updated!", Toast.LENGTH_SHORT).show() }
-                        }, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF4CAF50))) { Text("Save Changes") }
+                        Button(
+                            onClick = {
+                                messViewModel.saveMenu(selectedDay) {
+                                    Toast.makeText(context, "Menu updated!", Toast.LENGTH_SHORT).show()
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF4CAF50))
+                        ) { Text("Save Changes") }
                     }
                 }
             }
@@ -231,15 +232,7 @@ fun MessModule(isAdmin: Boolean, onBack: () -> Unit) {
                             return@Button
                         }
 
-                        val reb = hashMapOf<String, Any>(
-                            "from" to rebateFrom,
-                            "to" to rebateTo,
-                            "reason" to rebateReason,
-                            "userEmail" to userEmail,
-                            "status" to "Pending",
-                            "timestamp" to Timestamp.now()
-                        )
-                        db.collection("mess_rebates").add(reb).addOnSuccessListener {
+                        messViewModel.submitRebate(rebateFrom, rebateTo, rebateReason, userEmail) {
                             Toast.makeText(context, "Submitted!", Toast.LENGTH_SHORT).show()
                             rebateFrom = ""; rebateTo = ""; rebateReason = ""
                         }
@@ -247,12 +240,12 @@ fun MessModule(isAdmin: Boolean, onBack: () -> Unit) {
                 }
             }
             2 -> {
-                if (rebateHistory.isEmpty()) {
+                if (uiState.rebateHistory.isEmpty()) {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("No history found") }
                 } else {
                     LazyColumn {
-                        items(rebateHistory) { rebate ->
-                            RebateHistoryCard(rebate, isAdmin, db)
+                        items(uiState.rebateHistory) { rebate ->
+                            RebateHistoryCard(rebate, isAdmin, messViewModel)
                         }
                     }
                 }
@@ -262,7 +255,7 @@ fun MessModule(isAdmin: Boolean, onBack: () -> Unit) {
 }
 
 @Composable
-fun RebateHistoryCard(rebate: Map<String, Any>, isAdmin: Boolean, db: FirebaseFirestore) {
+fun RebateHistoryCard(rebate: Map<String, Any>, isAdmin: Boolean, messViewModel: MessViewModel) {
     val context = LocalContext.current
     val status = rebate["status"]?.toString() ?: "Pending"
     val docId = rebate["docId"]?.toString() ?: ""
@@ -286,19 +279,17 @@ fun RebateHistoryCard(rebate: Map<String, Any>, isAdmin: Boolean, db: FirebaseFi
 
             if (isAdmin && status == "Pending") {
                 Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = { db.collection("mess_rebates").document(docId).update("status", "Approved") }, modifier = Modifier.weight(1f)) { Text("Approve") }
-                    OutlinedButton(onClick = { db.collection("mess_rebates").document(docId).update("status", "Rejected") }, modifier = Modifier.weight(1f)) { Text("Reject") }
+                    Button(onClick = { if (docId.isNotEmpty()) messViewModel.updateRebateStatus(docId, "Approved") }, modifier = Modifier.weight(1f)) { Text("Approve") }
+                    OutlinedButton(onClick = { if (docId.isNotEmpty()) messViewModel.updateRebateStatus(docId, "Rejected") }, modifier = Modifier.weight(1f)) { Text("Reject") }
                 }
             } else if (!isAdmin && status == "Pending") {
                 TextButton(onClick = {
                     if (docId.isNotEmpty()) {
-                        db.collection("mess_rebates").document(docId).delete()
-                            .addOnSuccessListener {
-                                Toast.makeText(context, "Rebate Cancelled", Toast.LENGTH_SHORT).show()
-                            }
-                            .addOnFailureListener { e ->
-                                Toast.makeText(context, "Error: ${e.localizedMessage}", Toast.LENGTH_SHORT).show()
-                            }
+                        messViewModel.cancelRebate(
+                            docId = docId,
+                            onSuccess = { Toast.makeText(context, "Rebate Cancelled", Toast.LENGTH_SHORT).show() },
+                            onError = { err -> Toast.makeText(context, "Error: $err", Toast.LENGTH_SHORT).show() }
+                        )
                     }
                 }) {
                     Text("Cancel Request", color = Color.Red)

@@ -26,59 +26,31 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.google.firebase.Timestamp
-import com.google.firebase.auth.FirebaseAuth
-import com.google.firebase.firestore.FirebaseFirestore
-import kotlin.math.ceil
+import com.campusconnect.iiitg.domain.AcademicCalculators
+import com.campusconnect.iiitg.viewmodel.AcademicsViewModel
 
 @Composable
-fun AttendanceTab() {
-    val db = FirebaseFirestore.getInstance()
-    val userEmail = FirebaseAuth.getInstance().currentUser?.email ?: "Unknown"
-
-    var courseList by remember { mutableStateOf<List<Map<String, Any>>>(emptyList()) }
-    var attendanceData by remember { mutableStateOf<Map<String, Map<String, Any>>>(emptyMap()) }
-    var isLoading by remember { mutableStateOf(true) }
+fun AttendanceTab(userEmail: String, academicsViewModel: AcademicsViewModel) {
+    val uiState by academicsViewModel.uiState.collectAsState()
 
     DisposableEffect(userEmail) {
-        val coursesListener = db.collection("user_courses").whereEqualTo("userEmail", userEmail)
-            .addSnapshotListener { snap, _ ->
-                if (snap != null) {
-                    courseList = snap.documents.map { it.data?.plus("docId" to it.id) ?: emptyMap() }
-                }
-            }
-
-        val attendanceListener = db.collection("attendance").whereEqualTo("userEmail", userEmail)
-            .addSnapshotListener { snap, _ ->
-                if (snap != null) {
-                    val map = mutableMapOf<String, Map<String, Any>>()
-                    snap.documents.forEach { doc ->
-                        val data = doc.data ?: emptyMap()
-                        val courseId = data["courseId"].toString()
-                        map[courseId] = data.plus("attDocId" to doc.id)
-                    }
-                    attendanceData = map
-                }
-                isLoading = false
-            }
-
+        academicsViewModel.startObservingCourses(userEmail)
+        academicsViewModel.startObservingAttendance(userEmail)
         onDispose {
-            coursesListener.remove()
-            attendanceListener.remove()
+            academicsViewModel.stopObservingCourses()
+            academicsViewModel.stopObservingAttendance()
         }
     }
 
-    if (isLoading) {
+    if (uiState.isLoadingAttendance) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             CircularProgressIndicator(modifier = Modifier.size(40.dp))
         }
@@ -88,18 +60,14 @@ fun AttendanceTab() {
             verticalArrangement = Arrangement.spacedBy(12.dp),
             contentPadding = PaddingValues(16.dp)
         ) {
-            items(courseList) { course ->
+            items(uiState.courses) { course ->
                 val courseId = course["docId"].toString()
-                val data = attendanceData[courseId] ?: emptyMap()
+                val data = uiState.attendance[courseId] ?: emptyMap()
 
                 val attended = (data["attended"] as? Long)?.toInt() ?: 0
                 val total = (data["total"] as? Long)?.toInt() ?: 0
                 val percentage = if (total > 0) (attended.toFloat() / total.toFloat()) else 0f
-
-                // PREDICTIVE LOGIC
-                val neededToReach75 = if (percentage < 0.75f) {
-                    ceil((0.75 * total - attended) / 0.25).toInt()
-                } else 0
+                val neededToReach75 = AcademicCalculators.classesNeededFor75(attended, total)
 
                 Card(
                     modifier = Modifier.fillMaxWidth(),
@@ -140,7 +108,13 @@ fun AttendanceTab() {
                                 count = attended,
                                 onUpdate = { newAttended ->
                                     if (newAttended <= total) {
-                                        updateAttendance(db, userEmail, courseId, data["attDocId"]?.toString(), newAttended, total)
+                                        academicsViewModel.updateAttendance(
+                                            userEmail = userEmail,
+                                            courseId = courseId,
+                                            docId = data["attDocId"]?.toString(),
+                                            attended = newAttended,
+                                            total = total
+                                        )
                                     }
                                 }
                             )
@@ -150,7 +124,13 @@ fun AttendanceTab() {
                                 count = total,
                                 onUpdate = { newTotal ->
                                     val adjustedAttended = if (attended > newTotal) newTotal else attended
-                                    updateAttendance(db, userEmail, courseId, data["attDocId"]?.toString(), adjustedAttended, newTotal)
+                                    academicsViewModel.updateAttendance(
+                                        userEmail = userEmail,
+                                        courseId = courseId,
+                                        docId = data["attDocId"]?.toString(),
+                                        attended = adjustedAttended,
+                                        total = newTotal
+                                    )
                                 }
                             )
                         }
@@ -174,23 +154,5 @@ fun AttendanceCounter(label: String, count: Int, onUpdate: (Int) -> Unit) {
                 Icon(Icons.Default.KeyboardArrowUp, contentDescription = null, modifier = Modifier.size(32.dp))
             }
         }
-    }
-}
-
-fun updateAttendance(db: FirebaseFirestore, email: String, courseId: String, docId: String?, attended: Int, total: Int) {
-    val data = hashMapOf(
-        "userEmail" to email,
-        "courseId" to courseId,
-        "attended" to attended,
-        "total" to total,
-        "lastUpdated" to Timestamp.now()
-    )
-
-    if (docId != null) {
-        // Update existing record
-        db.collection("attendance").document(docId).set(data)
-    } else {
-        // Create first-time record
-        db.collection("attendance").add(data)
     }
 }

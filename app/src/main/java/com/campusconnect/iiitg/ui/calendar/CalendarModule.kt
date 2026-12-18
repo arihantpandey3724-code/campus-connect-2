@@ -37,6 +37,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -49,45 +50,23 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.google.firebase.auth.FirebaseAuth
-import com.google.firebase.firestore.FirebaseFirestore
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.campusconnect.iiitg.utils.formatIsoDate
+import com.campusconnect.iiitg.utils.getNationalHoliday
+import com.campusconnect.iiitg.utils.matchesDate
+import com.campusconnect.iiitg.utils.matchesDisplayMonth
+import com.campusconnect.iiitg.viewmodel.CalendarViewModel
 import java.util.Calendar
-import java.util.Locale
-
-private fun formatIsoDate(year: Int, month: Int, day: Int): String =
-    String.format(Locale.US, "%04d-%02d-%02d", year, month, day)
-
-private fun matchesDisplayMonth(rawDate: String?, year: Int, month: Int): Boolean {
-    if (rawDate.isNullOrBlank()) return false
-    val paddedPrefix = String.format(Locale.US, "%04d-%02d-", year, month)
-    val unpaddedPrefix = "$year-$month-"
-    return rawDate.startsWith(paddedPrefix) || rawDate.startsWith(unpaddedPrefix)
-}
-
-private fun matchesDate(rawDate: String?, year: Int, month: Int, day: Int): Boolean {
-    if (rawDate.isNullOrBlank()) return false
-    return rawDate == formatIsoDate(year, month, day) || rawDate == "$year-$month-$day"
-}
-
-// --- NATIONAL HOLIDAY REGISTRY ---
-fun getNationalHoliday(month: Int, day: Int): String? {
-    return when ("$month-$day") {
-        "1-26" -> "Republic Day"
-        "8-15" -> "Independence Day"
-        "10-2" -> "Gandhi Jayanti"
-        "12-25" -> "Christmas"
-        "1-1" -> "New Year's Day"
-        "5-1" -> "Labour Day"
-        "10-31" -> "Sardar Patel Jayanti"
-        else -> null
-    }
-}
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun CalendarModule(isAdminUser: Boolean, onBack: () -> Unit) {
-    val db = FirebaseFirestore.getInstance()
-    val userEmail = FirebaseAuth.getInstance().currentUser?.email ?: "Unknown"
+fun CalendarModule(
+    isAdminUser: Boolean,
+    userEmail: String,
+    onBack: () -> Unit,
+    calendarViewModel: CalendarViewModel = viewModel()
+) {
+    val uiState by calendarViewModel.uiState.collectAsState()
 
     var monthOffset by remember { mutableIntStateOf(0) }
 
@@ -103,25 +82,14 @@ fun CalendarModule(isAdminUser: Boolean, onBack: () -> Unit) {
     )
     val monthName = monthNames[displayMonth - 1]
 
-    var globalEvents by remember { mutableStateOf<List<Map<String, Any>>>(emptyList()) }
-    var personalEvents by remember { mutableStateOf<List<Map<String, Any>>>(emptyList()) }
     var showAddDialog by remember { mutableStateOf(false) }
     var selectedDateForEvent by remember { mutableStateOf("") }
     var newEventTitle by remember { mutableStateOf("") }
     var isHolidayEntry by remember { mutableStateOf(false) }
 
     DisposableEffect(userEmail) {
-        val globalListener = db.collection("campus_calendar").addSnapshotListener { snap, _ ->
-            if (snap != null) globalEvents = snap.documents.map { it.data?.plus("docId" to it.id) ?: emptyMap() }
-        }
-        val personalListener = db.collection("user_events").whereEqualTo("userEmail", userEmail)
-            .addSnapshotListener { snap, _ ->
-                if (snap != null) personalEvents = snap.documents.map { it.data?.plus("docId" to it.id) ?: emptyMap() }
-            }
-        onDispose {
-            globalListener.remove()
-            personalListener.remove()
-        }
+        calendarViewModel.startObserving(userEmail)
+        onDispose { calendarViewModel.stopObserving() }
     }
 
     if (showAddDialog) {
@@ -141,14 +109,11 @@ fun CalendarModule(isAdminUser: Boolean, onBack: () -> Unit) {
             },
             confirmButton = {
                 Button(onClick = {
-                    val collection = if (isHolidayEntry && isAdminUser) "campus_calendar" else "user_events"
-                    db.collection(collection).add(
-                        hashMapOf(
-                            "title" to newEventTitle,
-                            "date" to selectedDateForEvent,
-                            "type" to if (isHolidayEntry) "Holiday" else "Personal",
-                            "userEmail" to userEmail
-                        )
+                    calendarViewModel.addEvent(
+                        isGlobalHoliday = isHolidayEntry && isAdminUser,
+                        title = newEventTitle,
+                        date = selectedDateForEvent,
+                        userEmail = userEmail
                     )
                     showAddDialog = false
                     newEventTitle = ""
@@ -187,8 +152,8 @@ fun CalendarModule(isAdminUser: Boolean, onBack: () -> Unit) {
         CalendarGrid(
             displayMonth = displayMonth,
             displayYear = displayYear,
-            globalEvents = globalEvents,
-            personalEvents = personalEvents,
+            globalEvents = uiState.globalEvents,
+            personalEvents = uiState.personalEvents,
             monthOffset = monthOffset,
             onDateLongClick = { date ->
                 selectedDateForEvent = date
@@ -210,15 +175,15 @@ fun CalendarModule(isAdminUser: Boolean, onBack: () -> Unit) {
                 for (day in 1..31) {
                     val holiday = getNationalHoliday(displayMonth, day)
                     if (holiday != null) {
-                        EventItemRow(mapOf("title" to holiday, "date" to formatIsoDate(displayYear, displayMonth, day)), false, db, "")
+                        EventItemRow(mapOf("title" to holiday, "date" to formatIsoDate(displayYear, displayMonth, day)), false, calendarViewModel, "")
                     }
                 }
             }
-            items(globalEvents.filter { matchesDisplayMonth(it["date"]?.toString(), displayYear, displayMonth) }) { event ->
-                EventItemRow(event, isAdminUser, db, "campus_calendar")
+            items(uiState.globalEvents.filter { matchesDisplayMonth(it["date"]?.toString(), displayYear, displayMonth) }) { event ->
+                EventItemRow(event, isAdminUser, calendarViewModel, "campus_calendar")
             }
-            items(personalEvents.filter { matchesDisplayMonth(it["date"]?.toString(), displayYear, displayMonth) }) { event ->
-                EventItemRow(event, true, db, "user_events")
+            items(uiState.personalEvents.filter { matchesDisplayMonth(it["date"]?.toString(), displayYear, displayMonth) }) { event ->
+                EventItemRow(event, true, calendarViewModel, "user_events")
             }
         }
     }
@@ -320,7 +285,7 @@ fun LegendItem(color: Color, label: String) {
 }
 
 @Composable
-fun EventItemRow(event: Map<String, Any>, canDelete: Boolean, db: FirebaseFirestore, collection: String) {
+fun EventItemRow(event: Map<String, Any>, canDelete: Boolean, calendarViewModel: CalendarViewModel, collection: String) {
     Card(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
         Row(modifier = Modifier.padding(12.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Column {
@@ -328,7 +293,7 @@ fun EventItemRow(event: Map<String, Any>, canDelete: Boolean, db: FirebaseFirest
                 Text(event["date"]?.toString() ?: "", style = MaterialTheme.typography.bodySmall)
             }
             if (canDelete && collection.isNotEmpty()) {
-                IconButton(onClick = { db.collection(collection).document(event["docId"].toString()).delete() }) {
+                IconButton(onClick = { calendarViewModel.deleteEvent(collection, event["docId"].toString()) }) {
                     Icon(Icons.Default.Delete, "Delete", tint = Color.LightGray)
                 }
             }
