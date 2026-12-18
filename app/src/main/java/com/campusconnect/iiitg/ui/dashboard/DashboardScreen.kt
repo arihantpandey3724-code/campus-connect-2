@@ -14,7 +14,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ExitToApp
+import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -43,7 +43,7 @@ fun DashboardScreen(userEmail: String, onNavigate: (String) -> Unit, onLock: () 
                 Text("Welcome,", style = MaterialTheme.typography.bodyLarge)
                 Text(userEmail.substringBefore("@"), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
             }
-            IconButton(onClick = onLogout) { Icon(imageVector = Icons.Default.ExitToApp, contentDescription = "Logout", tint = Color.Red) }
+            IconButton(onClick = onLogout) { Icon(imageVector = Icons.AutoMirrored.Filled.ExitToApp, contentDescription = "Logout", tint = Color.Red) }
         }
 
         Spacer(modifier = Modifier.height(24.dp))

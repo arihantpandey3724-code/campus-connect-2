@@ -31,7 +31,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -60,14 +60,15 @@ fun NoticeBoardModule(isAdmin: Boolean, onBack: () -> Unit) {
     var nContent by remember { mutableStateOf("") }
 
     // Listen to Firestore
-    LaunchedEffect(Unit) {
-        db.collection("notices").orderBy("timestamp", Query.Direction.DESCENDING)
+    DisposableEffect(Unit) {
+        val listener = db.collection("notices").orderBy("timestamp", Query.Direction.DESCENDING)
             .addSnapshotListener { snap, _ ->
                 notices = snap?.documents?.mapNotNull { doc ->
                     doc.toObject<Notice>()?.copy(id = doc.id)
                 } ?: emptyList()
                 isLoading = false
             }
+        onDispose { listener.remove() }
     }
 
     if (showAddDialog) {

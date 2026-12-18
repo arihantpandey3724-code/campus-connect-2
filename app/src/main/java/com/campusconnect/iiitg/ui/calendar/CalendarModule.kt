@@ -21,9 +21,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.KeyboardArrowLeft
-import androidx.compose.material.icons.filled.KeyboardArrowRight
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -36,7 +36,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -52,6 +52,22 @@ import androidx.compose.ui.unit.sp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
 import java.util.Calendar
+import java.util.Locale
+
+private fun formatIsoDate(year: Int, month: Int, day: Int): String =
+    String.format(Locale.US, "%04d-%02d-%02d", year, month, day)
+
+private fun matchesDisplayMonth(rawDate: String?, year: Int, month: Int): Boolean {
+    if (rawDate.isNullOrBlank()) return false
+    val paddedPrefix = String.format(Locale.US, "%04d-%02d-", year, month)
+    val unpaddedPrefix = "$year-$month-"
+    return rawDate.startsWith(paddedPrefix) || rawDate.startsWith(unpaddedPrefix)
+}
+
+private fun matchesDate(rawDate: String?, year: Int, month: Int, day: Int): Boolean {
+    if (rawDate.isNullOrBlank()) return false
+    return rawDate == formatIsoDate(year, month, day) || rawDate == "$year-$month-$day"
+}
 
 // --- NATIONAL HOLIDAY REGISTRY ---
 fun getNationalHoliday(month: Int, day: Int): String? {
@@ -73,7 +89,6 @@ fun CalendarModule(isAdminUser: Boolean, onBack: () -> Unit) {
     val db = FirebaseFirestore.getInstance()
     val userEmail = FirebaseAuth.getInstance().currentUser?.email ?: "Unknown"
 
-    // --- DATE CALCULATIONS ---
     var monthOffset by remember { mutableIntStateOf(0) }
 
     val displayCalendar = Calendar.getInstance().apply {
@@ -88,7 +103,6 @@ fun CalendarModule(isAdminUser: Boolean, onBack: () -> Unit) {
     )
     val monthName = monthNames[displayMonth - 1]
 
-    // --- STATE ---
     var globalEvents by remember { mutableStateOf<List<Map<String, Any>>>(emptyList()) }
     var personalEvents by remember { mutableStateOf<List<Map<String, Any>>>(emptyList()) }
     var showAddDialog by remember { mutableStateOf(false) }
@@ -96,17 +110,20 @@ fun CalendarModule(isAdminUser: Boolean, onBack: () -> Unit) {
     var newEventTitle by remember { mutableStateOf("") }
     var isHolidayEntry by remember { mutableStateOf(false) }
 
-    // --- LISTENERS ---
-    LaunchedEffect(monthOffset) {
-        db.collection("campus_calendar").addSnapshotListener { snap, _ ->
+    DisposableEffect(userEmail) {
+        val globalListener = db.collection("campus_calendar").addSnapshotListener { snap, _ ->
             if (snap != null) globalEvents = snap.documents.map { it.data?.plus("docId" to it.id) ?: emptyMap() }
         }
-        db.collection("user_events").whereEqualTo("userEmail", userEmail).addSnapshotListener { snap, _ ->
-            if (snap != null) personalEvents = snap.documents.map { it.data?.plus("docId" to it.id) ?: emptyMap() }
+        val personalListener = db.collection("user_events").whereEqualTo("userEmail", userEmail)
+            .addSnapshotListener { snap, _ ->
+                if (snap != null) personalEvents = snap.documents.map { it.data?.plus("docId" to it.id) ?: emptyMap() }
+            }
+        onDispose {
+            globalListener.remove()
+            personalListener.remove()
         }
     }
 
-    // --- ADD EVENT DIALOG ---
     if (showAddDialog) {
         AlertDialog(
             onDismissRequest = { showAddDialog = false },
@@ -143,12 +160,10 @@ fun CalendarModule(isAdminUser: Boolean, onBack: () -> Unit) {
     }
 
     Column(modifier = Modifier.padding(16.dp).fillMaxSize()) {
-        // --- HEADER ---
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
             Text("Campus Calendar", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
 
-            // GO TO TODAY BUTTON (Only shows if you scrolled away)
             if (monthOffset != 0) {
                 TextButton(onClick = { monthOffset = 0 }) {
                     Text("Today", fontWeight = FontWeight.Bold)
@@ -156,21 +171,19 @@ fun CalendarModule(isAdminUser: Boolean, onBack: () -> Unit) {
             }
         }
 
-        // --- MONTH SELECTOR ---
         Row(
             modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            IconButton(onClick = { monthOffset-- }) { Icon(Icons.Default.KeyboardArrowLeft, "Prev") }
+            IconButton(onClick = { monthOffset-- }) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Prev") }
             Text("$monthName $displayYear", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary)
-            IconButton(onClick = { monthOffset++ }) { Icon(Icons.Default.KeyboardArrowRight, "Next") }
+            IconButton(onClick = { monthOffset++ }) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Next") }
         }
 
         Text("Long press dates to add events", fontSize = 11.sp, color = Color.Gray, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
         Spacer(Modifier.height(8.dp))
 
-        // --- CALENDAR GRID ---
         CalendarGrid(
             displayMonth = displayMonth,
             displayYear = displayYear,
@@ -183,7 +196,6 @@ fun CalendarModule(isAdminUser: Boolean, onBack: () -> Unit) {
             }
         )
 
-        // --- LEGEND ---
         Row(modifier = Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             LegendItem(Color.Black, "Today")
             LegendItem(Color(0xFFF44336), "Holiday")
@@ -194,20 +206,18 @@ fun CalendarModule(isAdminUser: Boolean, onBack: () -> Unit) {
         Text("Events in $monthName", fontWeight = FontWeight.Bold)
 
         LazyColumn(modifier = Modifier.weight(1f)) {
-            // National Holidays logic
             item {
                 for (day in 1..31) {
                     val holiday = getNationalHoliday(displayMonth, day)
                     if (holiday != null) {
-                        EventItemRow(mapOf("title" to holiday, "date" to "$displayYear-$displayMonth-$day"), false, db, "")
+                        EventItemRow(mapOf("title" to holiday, "date" to formatIsoDate(displayYear, displayMonth, day)), false, db, "")
                     }
                 }
             }
-            // DB Events
-            items(globalEvents.filter { it["date"].toString().startsWith("$displayYear-$displayMonth-") }) { event ->
+            items(globalEvents.filter { matchesDisplayMonth(it["date"]?.toString(), displayYear, displayMonth) }) { event ->
                 EventItemRow(event, isAdminUser, db, "campus_calendar")
             }
-            items(personalEvents.filter { it["date"].toString().startsWith("$displayYear-$displayMonth-") }) { event ->
+            items(personalEvents.filter { matchesDisplayMonth(it["date"]?.toString(), displayYear, displayMonth) }) { event ->
                 EventItemRow(event, true, db, "user_events")
             }
         }
@@ -233,6 +243,9 @@ fun CalendarGrid(
     val daysInMonth = calendar.getActualMaximum(Calendar.DAY_OF_MONTH)
     val firstDayOffset = calendar.get(Calendar.DAY_OF_WEEK) - 1
     val today = Calendar.getInstance()
+    val todayYear = today.get(Calendar.YEAR)
+    val todayMonth = today.get(Calendar.MONTH) + 1
+    val todayDay = today.get(Calendar.DAY_OF_MONTH)
 
     Column(modifier = Modifier.background(Color.LightGray.copy(0.1f), RoundedCornerShape(12.dp)).padding(8.dp)) {
         Row(modifier = Modifier.fillMaxWidth()) {
@@ -245,7 +258,7 @@ fun CalendarGrid(
             Row(modifier = Modifier.fillMaxWidth()) {
                 for (col in 0 until 7) {
                     val dayNum = (row * 7 + col) - firstDayOffset + 1
-                    val dateString = "$displayYear-$displayMonth-$dayNum"
+                    val dateString = if (dayNum in 1..daysInMonth) formatIsoDate(displayYear, displayMonth, dayNum) else ""
 
                     Box(
                         modifier = Modifier.weight(1f).aspectRatio(1f)
@@ -256,14 +269,17 @@ fun CalendarGrid(
                         contentAlignment = Alignment.Center
                     ) {
                         if (dayNum in 1..daysInMonth) {
-                            val isToday = monthOffset == 0 && dayNum == today.get(Calendar.DAY_OF_MONTH)
+                            val isToday = monthOffset == 0 &&
+                                displayYear == todayYear &&
+                                displayMonth == todayMonth &&
+                                dayNum == todayDay
                             val isNatHoliday = getNationalHoliday(displayMonth, dayNum) != null
-                            val isDbHoliday = globalEvents.any { it["date"] == dateString }
+                            val isDbHoliday = globalEvents.any { matchesDate(it["date"]?.toString(), displayYear, displayMonth, dayNum) }
                             val checkCal = Calendar.getInstance().apply { set(displayYear, displayMonth - 1, dayNum) }
                             val isWeekend = checkCal.get(Calendar.DAY_OF_WEEK).let { it == 1 || it == 7 }
 
                             val isRedDay = isNatHoliday || isDbHoliday || isWeekend
-                            val hasPersonalEvent = personalEvents.any { it["date"] == dateString }
+                            val hasPersonalEvent = personalEvents.any { matchesDate(it["date"]?.toString(), displayYear, displayMonth, dayNum) }
 
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                 Surface(

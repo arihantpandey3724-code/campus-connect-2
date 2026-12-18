@@ -31,7 +31,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -60,8 +60,8 @@ fun CourseManager() {
     var isLoading by remember { mutableStateOf(true) }
 
     // 1. Fetch courses from Firestore in real-time
-    LaunchedEffect(Unit) {
-        db.collection("user_courses")
+    DisposableEffect(userEmail) {
+        val listener = db.collection("user_courses")
             .whereEqualTo("userEmail", userEmail)
             .addSnapshotListener { snap, error ->
                 if (snap != null) {
@@ -72,6 +72,7 @@ fun CourseManager() {
                 }
                 isLoading = false
             }
+        onDispose { listener.remove() }
     }
 
     // 2. The Pop-up Dialog to Add a Course

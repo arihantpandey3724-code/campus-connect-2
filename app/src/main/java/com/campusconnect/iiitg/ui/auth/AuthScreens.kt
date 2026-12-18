@@ -46,12 +46,13 @@ import androidx.fragment.app.FragmentActivity
 import com.campusconnect.iiitg.R
 import com.campusconnect.iiitg.utils.showBiometricPrompt
 import com.google.firebase.auth.FirebaseAuth
-import com.google.firebase.auth.GoogleAuthProvider
 import com.google.firebase.firestore.FirebaseFirestore
 
 @Composable
-fun AuthGate(onSuccess: () -> Unit) {
+fun AuthGate(onSuccess: () -> Unit, onLogout: () -> Unit) {
     val context = LocalContext.current as FragmentActivity
+    var authError by remember { mutableStateOf<String?>(null) }
+
     Column(
         modifier = Modifier.fillMaxSize().padding(32.dp),
         verticalArrangement = Arrangement.Center,
@@ -64,15 +65,36 @@ fun AuthGate(onSuccess: () -> Unit) {
             contentScale = ContentScale.Fit
         )
         Spacer(Modifier.height(24.dp))
-        Text("App Locked", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-        Text("Authenticate to access CampusConnect", textAlign = TextAlign.Center, color = Color.Gray)
-        Spacer(Modifier.height(48.dp))
+        Text("Session Locked", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+        Text("Authenticate to access CampusConnect IIITG", textAlign = TextAlign.Center, color = Color.Gray)
+
+        if (!authError.isNullOrBlank()) {
+            Spacer(Modifier.height(12.dp))
+            Text(authError!!, color = Color.Red, fontSize = 12.sp, textAlign = TextAlign.Center)
+        }
+
+        Spacer(Modifier.height(36.dp))
         Button(
-            onClick = { showBiometricPrompt(context, onSuccess = { onSuccess() }, onError = {}) },
+            onClick = {
+                authError = null
+                showBiometricPrompt(
+                    activity = context,
+                    onSuccess = { onSuccess() },
+                    onError = { err ->
+                        authError = err
+                        Toast.makeText(context, err, Toast.LENGTH_SHORT).show()
+                    }
+                )
+            },
             modifier = Modifier.fillMaxWidth().height(56.dp),
             shape = RoundedCornerShape(12.dp)
         ) {
-            Text("Unlock with Biometrics", fontSize = 18.sp)
+            Text("Unlock with Biometrics / PIN", fontSize = 16.sp)
+        }
+
+        Spacer(Modifier.height(12.dp))
+        TextButton(onClick = onLogout) {
+            Text("Sign Out / Switch Account")
         }
     }
 }
@@ -99,7 +121,7 @@ fun ManualLoginScreen(onLoginSuccess: () -> Unit) {
         Spacer(Modifier.height(24.dp))
 
         Text(
-            text = "To register or access as an Administrator, please contact the developer for domain whitelisting and credentials.",
+            text = "Sign in with your official @iiitg.ac.in account. For administrative access, contact IIITG Administration / IT Cell.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.primary,
             fontWeight = FontWeight.Medium,
@@ -136,9 +158,13 @@ fun ManualLoginScreen(onLoginSuccess: () -> Unit) {
                         Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
                             TextButton(onClick = {
                                 if (email.isNotEmpty()) {
-                                    auth.sendPasswordResetEmail(email).addOnSuccessListener {
-                                        Toast.makeText(context, "Reset link sent!", Toast.LENGTH_SHORT).show()
-                                    }
+                                    auth.sendPasswordResetEmail(email)
+                                        .addOnSuccessListener {
+                                            Toast.makeText(context, "Reset link sent!", Toast.LENGTH_SHORT).show()
+                                        }
+                                        .addOnFailureListener { e ->
+                                            Toast.makeText(context, e.localizedMessage ?: "Failed to send reset link", Toast.LENGTH_SHORT).show()
+                                        }
                                 } else {
                                     Toast.makeText(context, "Enter email first", Toast.LENGTH_SHORT).show()
                                 }
@@ -160,12 +186,9 @@ fun ManualLoginScreen(onLoginSuccess: () -> Unit) {
                             val cleanEmail = email.trim().lowercase()
 
                             if (isSignUp) {
-                                // --- STRICT GATEKEEPING LOGIC ---
                                 if (cleanEmail.endsWith("@iiitg.ac.in")) {
-                                    // Allowed: Institute domain
                                     proceedToRegister(cleanEmail, password, auth, context, { isLoading = false; isLinkSent = true }, { isLoading = false })
                                 } else {
-                                    // Check Whitelist for Gmail/Others
                                     db.collection("admins").document(cleanEmail).get().addOnSuccessListener { doc ->
                                         if (doc.exists()) {
                                             proceedToRegister(cleanEmail, password, auth, context, { isLoading = false; isLinkSent = true }, { isLoading = false })
@@ -179,7 +202,6 @@ fun ManualLoginScreen(onLoginSuccess: () -> Unit) {
                                     }
                                 }
                             } else {
-                                // Standard Login
                                 attemptFirebaseLogin(cleanEmail, password, auth, onLoginSuccess, context) { isLoading = false }
                             }
                         },
@@ -196,7 +218,6 @@ fun ManualLoginScreen(onLoginSuccess: () -> Unit) {
                 }
             }
         } else {
-            // --- INSTANT REDIRECT SCREEN ---
             Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Color(0xFFE3F2FD))) {
                 Column(modifier = Modifier.padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     Icon(Icons.Default.Email, null, modifier = Modifier.size(64.dp), tint = MaterialTheme.colorScheme.primary)
@@ -208,10 +229,9 @@ fun ManualLoginScreen(onLoginSuccess: () -> Unit) {
 
                     Button(
                         onClick = {
-                            // --- INSTANT RESET ---
                             auth.signOut()
                             isLinkSent = false
-                            isSignUp = false // Return to login state immediately
+                            isSignUp = false
                             Toast.makeText(context, "Verification step done. Please login.", Toast.LENGTH_SHORT).show()
                         },
                         modifier = Modifier.fillMaxWidth().height(50.dp)
@@ -232,12 +252,23 @@ private fun proceedToRegister(
     onSuccess: () -> Unit,
     onFailure: () -> Unit
 ) {
-    auth.createUserWithEmailAndPassword(email, pass).addOnSuccessListener { result ->
-        result.user?.sendEmailVerification()?.addOnSuccessListener {
-            auth.signOut()
-            onSuccess()
+    auth.createUserWithEmailAndPassword(email, pass)
+        .addOnSuccessListener { result ->
+            result.user?.sendEmailVerification()
+                ?.addOnSuccessListener {
+                    auth.signOut()
+                    onSuccess()
+                }
+                ?.addOnFailureListener { e ->
+                    auth.signOut()
+                    Toast.makeText(context, e.localizedMessage ?: "Failed to send verification email", Toast.LENGTH_LONG).show()
+                    onFailure()
+                }
         }
-    }.addOnFailureListener { Toast.makeText(context, it.localizedMessage, Toast.LENGTH_LONG).show(); onFailure() }
+        .addOnFailureListener {
+            Toast.makeText(context, it.localizedMessage ?: "Registration failed", Toast.LENGTH_LONG).show()
+            onFailure()
+        }
 }
 
 private fun attemptFirebaseLogin(
@@ -248,20 +279,19 @@ private fun attemptFirebaseLogin(
     context: Context,
     onDone: () -> Unit
 ) {
-    auth.signInWithEmailAndPassword(email, pass).addOnSuccessListener { result ->
-        if (result.user?.isEmailVerified == true) {
-            onDone(); onSuccess()
-        } else {
-            auth.signOut(); onDone(); Toast.makeText(context, "Verify your email first!", Toast.LENGTH_SHORT).show()
+    auth.signInWithEmailAndPassword(email, pass)
+        .addOnSuccessListener { result ->
+            if (result.user?.isEmailVerified == true) {
+                onDone()
+                onSuccess()
+            } else {
+                auth.signOut()
+                onDone()
+                Toast.makeText(context, "Verify your email first!", Toast.LENGTH_SHORT).show()
+            }
         }
-    }.addOnFailureListener { onDone(); Toast.makeText(context, it.localizedMessage, Toast.LENGTH_LONG).show() }
-}
-
-// Final Step: Sign in to Firebase with the Google Token
-@Suppress("unused")
-private fun completeLogin(auth: FirebaseAuth, idToken: String, onSuccess: () -> Unit) {
-    val firebaseCredential = GoogleAuthProvider.getCredential(idToken, null)
-    auth.signInWithCredential(firebaseCredential).addOnCompleteListener { task ->
-        if (task.isSuccessful) onSuccess()
-    }
+        .addOnFailureListener {
+            onDone()
+            Toast.makeText(context, it.localizedMessage ?: "Login failed", Toast.LENGTH_LONG).show()
+        }
 }

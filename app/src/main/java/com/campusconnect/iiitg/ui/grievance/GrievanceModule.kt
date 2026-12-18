@@ -1,7 +1,5 @@
 package com.campusconnect.iiitg.ui.grievance
 
-import android.content.Intent
-import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
@@ -39,13 +37,14 @@ import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.ScrollableTabRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -57,9 +56,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.campusconnect.iiitg.utils.safeEmailMultiple
 import com.google.firebase.Timestamp
 import com.google.firebase.firestore.FirebaseFirestore
-import com.google.firebase.firestore.Source
+import com.google.firebase.firestore.ListenerRegistration
 
 @Composable
 fun GrievanceModule(isAdminUser: Boolean, userEmail: String, onBack: () -> Unit) {
@@ -95,65 +95,64 @@ fun GrievanceModule(isAdminUser: Boolean, userEmail: String, onBack: () -> Unit)
 fun GrievanceStatusList(db: FirebaseFirestore, currentUserEmail: String, isAdmin: Boolean) {
     var grievanceList by remember { mutableStateOf<List<Map<String, Any>>>(emptyList()) }
     var isLoadingData by remember { mutableStateOf(true) }
+    var loadError by remember { mutableStateOf<String?>(null) }
 
-    // Using both the email AND a hardcoded "trigger" to force a refresh
-    LaunchedEffect(currentUserEmail) {
-        if (currentUserEmail == "Unknown" || currentUserEmail.isEmpty()) {
+    val cleanEmail = currentUserEmail.trim().lowercase()
+
+    DisposableEffect(cleanEmail, isAdmin) {
+        if (cleanEmail == "unknown" || cleanEmail.isEmpty()) {
             isLoadingData = false
-            return@LaunchedEffect
+            return@DisposableEffect onDispose {}
         }
 
         isLoadingData = true
+        loadError = null
 
-        // We use .get() first to force a fresh pull from the server,
-        // then snapshotListener for real-time updates.
-        db.collection("all_grievances")
-            .get(Source.SERVER) // FORCE SERVER PULL
-            .addOnCompleteListener { task ->
-                db.collection("all_grievances")
-                    .addSnapshotListener { snapshot, error ->
-                        if (snapshot != null) {
-                            val items = snapshot.documents.map { doc ->
-                                val data = doc.data?.toMutableMap() ?: mutableMapOf()
-                                data["docId"] = doc.id
-                                data.toMap()
-                            }
-                            // Client-side sort to avoid Index errors
-                            grievanceList = items.sortedByDescending {
-                                it["timestamp"] as? Timestamp
-                            }
-                        }
-                        isLoadingData = false
-                    }
+        val query = if (isAdmin) {
+            db.collection("all_grievances")
+        } else {
+            db.collection("all_grievances").whereEqualTo("userEmail", cleanEmail)
+        }
+
+        val listener: ListenerRegistration = query.addSnapshotListener { snapshot, error ->
+            if (error != null) {
+                loadError = error.localizedMessage ?: "Failed to load grievances"
+                isLoadingData = false
+                return@addSnapshotListener
             }
+            if (snapshot != null) {
+                val items = snapshot.documents.map { doc ->
+                    val data = doc.data?.toMutableMap() ?: mutableMapOf()
+                    data["docId"] = doc.id
+                    data.toMap()
+                }
+                grievanceList = items.sortedByDescending {
+                    it["timestamp"] as? Timestamp
+                }
+            }
+            isLoadingData = false
+        }
+
+        onDispose { listener.remove() }
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
-        // DEBUG TEXT: This will tell us if the app even sees your email
-        Text(
-            text = "Filtering for: $currentUserEmail",
-            fontSize = 10.sp,
-            color = Color.LightGray,
-            modifier = Modifier.padding(bottom = 4.dp)
-        )
-
         if (isLoadingData) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator()
             }
+        } else if (loadError != null) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text(loadError!!, color = Color.Red)
+            }
+        } else if (grievanceList.isEmpty()) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text("No grievances submitted yet.", color = Color.Gray)
+            }
         } else {
             LazyColumn {
                 items(grievanceList) { data ->
-                    // 1. Clean the email from the database document
-                    val docEmail = data["userEmail"]?.toString()?.trim()?.lowercase() ?: ""
-
-                    // 2. Clean the email of the person currently logged in
-                    val currentLoginEmail = currentUserEmail.trim().lowercase()
-
-                    // 3. The Logic: Show if Admin OR if emails match exactly after cleaning
-                    if (isAdmin || (docEmail.isNotEmpty() && docEmail == currentLoginEmail)) {
-                        GrievanceTicketCard(data, isAdmin, db)
-                    }
+                    GrievanceTicketCard(data, isAdmin, db)
                 }
             }
         }
@@ -192,9 +191,12 @@ fun GrievanceForm(category: String, db: FirebaseFirestore, email: String) {
         if (isBoysHostel) {
             ExposedDropdownMenuBox(expanded = expandedAnnex, onExpandedChange = { expandedAnnex = !expandedAnnex }) {
                 OutlinedTextField(
-                    value = selectedAnnex, onValueChange = {}, readOnly = true, label = { Text("Select Hostel Annex") },
+                    value = selectedAnnex,
+                    onValueChange = {},
+                    readOnly = true,
+                    label = { Text("Select Hostel Annex") },
                     trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expandedAnnex) },
-                    modifier = Modifier.fillMaxWidth().menuAnchor()
+                    modifier = Modifier.fillMaxWidth().menuAnchor(MenuAnchorType.PrimaryNotEditable)
                 )
                 ExposedDropdownMenu(expanded = expandedAnnex, onDismissRequest = { expandedAnnex = false }) {
                     annexOptions.forEach { option ->
@@ -207,9 +209,12 @@ fun GrievanceForm(category: String, db: FirebaseFirestore, email: String) {
 
         ExposedDropdownMenuBox(expanded = expandedProblem, onExpandedChange = { expandedProblem = !expandedProblem }) {
             OutlinedTextField(
-                value = selectedProblem, onValueChange = {}, readOnly = true, label = { Text("Problem Type") },
+                value = selectedProblem,
+                onValueChange = {},
+                readOnly = true,
+                label = { Text("Problem Type") },
                 trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expandedProblem) },
-                modifier = Modifier.fillMaxWidth().menuAnchor()
+                modifier = Modifier.fillMaxWidth().menuAnchor(MenuAnchorType.PrimaryNotEditable)
             )
             ExposedDropdownMenu(expanded = expandedProblem, onDismissRequest = { expandedProblem = false }) {
                 problems.forEach { problem ->
@@ -223,8 +228,11 @@ fun GrievanceForm(category: String, db: FirebaseFirestore, email: String) {
             OutlinedTextField(
                 value = locationInput,
                 onValueChange = { newValue ->
-                    if (isHostel) { if (newValue.all { it.isDigit() }) locationInput = newValue }
-                    else { locationInput = newValue }
+                    if (isHostel) {
+                        if (newValue.all { it.isDigit() }) locationInput = newValue
+                    } else {
+                        locationInput = newValue
+                    }
                 },
                 label = { Text(if (isHostel) "Room Number" else if (isSAC) "Hall Name" else "Floor") },
                 modifier = Modifier.fillMaxWidth()
@@ -263,19 +271,79 @@ fun GrievanceForm(category: String, db: FirebaseFirestore, email: String) {
 
                 isSubmitting = true
 
-                // 1. IMPROVED STABLE COPIES
                 val stableDescription = description
                 val stableProblem = selectedProblem
                 val stableLocation = locationInput
+                val cleanEmail = email.trim().lowercase()
 
-                // 2. FIXED ANNEX LOGIC: Now checks for both Boys and Girls Hostels
                 val stableAnnex = when {
-                    category.contains("Hostel") -> selectedAnnex
+                    isBoysHostel -> selectedAnnex
+                    category == "Girl's Hostel" -> "Girl's Hostel"
                     else -> "Campus"
                 }
 
                 val keywords = listOf("ragging", "fight", "bully", "emergency", "medical", "suicide", "theft", "harass")
                 val hasKeyword = keywords.any { stableDescription.lowercase().contains(it) } || stableProblem == "Ragging"
+
+                fun submitReport(isRepeatedIssue: Boolean) {
+                    val finalUrgentStatus = isUrgentManual || hasKeyword || isRepeatedIssue
+                    val urgencyReason = when {
+                        isUrgentManual -> "Student Flagged"
+                        hasKeyword -> "Safety Keyword Detected"
+                        isRepeatedIssue -> "High Frequency Issue"
+                        else -> "Normal"
+                    }
+
+                    val report = hashMapOf(
+                        "category" to category,
+                        "annex" to stableAnnex,
+                        "problemType" to stableProblem,
+                        "location" to stableLocation,
+                        "description" to stableDescription,
+                        "userEmail" to cleanEmail,
+                        "status" to "Pending",
+                        "isUrgent" to finalUrgentStatus,
+                        "urgencyReason" to urgencyReason,
+                        "timestamp" to Timestamp.now()
+                    )
+
+                    db.collection("all_grievances").add(report)
+                        .addOnSuccessListener { docRef ->
+                            if (finalUrgentStatus) {
+                                db.collection("urgent_alerts").document(docRef.id).set(report)
+
+                                db.collection("admins").get().addOnSuccessListener { adminDocs ->
+                                    val allAdminEmails = adminDocs.documents.map { it.id }
+
+                                    if (allAdminEmails.isNotEmpty()) {
+                                        safeEmailMultiple(
+                                            context = context,
+                                            recipients = allAdminEmails.toTypedArray(),
+                                            subject = "URGENT: $stableProblem",
+                                            body = "A high-priority issue has been reported via the portal.\n\n" +
+                                                "Problem: $stableProblem\n" +
+                                                "Category: $category\n" +
+                                                "Location: $stableLocation ($stableAnnex)\n" +
+                                                "Urgency Reason: $urgencyReason\n\n" +
+                                                "Details:\n$stableDescription\n\n\n" +
+                                                "Reported by: $cleanEmail\n\n"
+                                        )
+                                    }
+                                }
+                            }
+
+                            isSubmitting = false
+                            selectedProblem = "Select Problem Type"
+                            description = ""
+                            locationInput = ""
+                            isUrgentManual = false
+                            Toast.makeText(context, "Grievance Logged Successfully", Toast.LENGTH_SHORT).show()
+                        }
+                        .addOnFailureListener { e ->
+                            isSubmitting = false
+                            Toast.makeText(context, e.localizedMessage ?: "Failed to submit grievance", Toast.LENGTH_SHORT).show()
+                        }
+                }
 
                 db.collection("all_grievances")
                     .whereEqualTo("category", category)
@@ -283,69 +351,13 @@ fun GrievanceForm(category: String, db: FirebaseFirestore, email: String) {
                     .whereEqualTo("status", "Pending")
                     .get()
                     .addOnSuccessListener { snapshot ->
-                        val isRepeatedIssue = snapshot.size() >= 2
-                        val finalUrgentStatus = isUrgentManual || hasKeyword || isRepeatedIssue
-                        val urgencyReason = when {
-                            isUrgentManual -> "Student Flagged"
-                            hasKeyword -> "Safety Keyword Detected"
-                            isRepeatedIssue -> "High Frequency Issue"
-                            else -> "Normal"
-                        }
-
-                        val report = hashMapOf(
-                            "category" to category,
-                            "annex" to stableAnnex,
-                            "problemType" to stableProblem,
-                            "location" to stableLocation,
-                            "description" to stableDescription,
-                            "userEmail" to email,
-                            "status" to "Pending",
-                            "isUrgent" to finalUrgentStatus,
-                            "urgencyReason" to urgencyReason,
-                            "timestamp" to Timestamp.now()
-                        )
-
-                        db.collection("all_grievances").add(report)
-                            .addOnSuccessListener { docRef ->
-                                if (finalUrgentStatus) {
-                                    db.collection("urgent_alerts").document(docRef.id).set(report)
-
-                                    db.collection("admins").get().addOnSuccessListener { adminDocs ->
-                                        val allAdminEmails = adminDocs.documents.map { it.id }
-
-                                        if (allAdminEmails.isNotEmpty()) {
-                                            val intent = Intent(Intent.ACTION_SENDTO).apply {
-                                                data = Uri.parse("mailto:")
-                                                putExtra(Intent.EXTRA_EMAIL, allAdminEmails.toTypedArray())
-                                                putExtra(Intent.EXTRA_SUBJECT, "🚨 URGENT: $stableProblem")
-
-                                                // 3. CLEANER EMAIL BODY
-                                                putExtra(
-                                                    Intent.EXTRA_TEXT,
-                                                    "A high-priority issue has been reported via the portal.\n\n" +
-                                                        "Problem: $stableProblem\n" +
-                                                        "Category: $category\n" +
-                                                        "Location: $stableLocation ($stableAnnex)\n" +
-                                                        "Urgency Reason: $urgencyReason\n\n" +
-                                                        "Details:\n$stableDescription" +
-                                                        "\n\n\nReported by:$email\n\n"
-                                                )
-                                            }
-                                            context.startActivity(intent)
-                                        }
-                                    }
-                                }
-
-                                isSubmitting = false
-                                selectedProblem = "Select Problem Type"
-                                description = ""
-                                locationInput = ""
-                                isUrgentManual = false
-                                Toast.makeText(context, "Grievance Logged Successfully", Toast.LENGTH_SHORT).show()
-                            }
-                            .addOnFailureListener { isSubmitting = false }
+                        submitReport(isRepeatedIssue = snapshot.size() >= 2)
                     }
-                    .addOnFailureListener { isSubmitting = false }
+                    .addOnFailureListener {
+                        // Under strict Firestore rules, students cannot query other users' tickets;
+                        // fall back to submitting without cross-user frequency detection.
+                        submitReport(isRepeatedIssue = false)
+                    }
             },
             modifier = Modifier.fillMaxWidth().height(56.dp),
             enabled = !isSubmitting
@@ -361,7 +373,6 @@ fun GrievanceTicketCard(data: Map<String, Any>, isAdmin: Boolean, db: FirebaseFi
     val docId = data["docId"] as? String ?: ""
     val currentStatus = data["status"] as? String ?: "Pending"
 
-    // NEW: Get urgency data from the document
     val isUrgent = data["isUrgent"] as? Boolean ?: false
     val urgencyReason = data["urgencyReason"] as? String ?: ""
 
@@ -370,12 +381,9 @@ fun GrievanceTicketCard(data: Map<String, Any>, isAdmin: Boolean, db: FirebaseFi
     Card(
         modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
         elevation = CardDefaults.cardElevation(if (isUrgent) 8.dp else 2.dp),
-        // If it's urgent, we give it a red border
         border = if (isUrgent) BorderStroke(2.dp, Color.Red) else null
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
-
-            // 1. URGENT BADGE (Only shows if isUrgent is true)
             if (isUrgent) {
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 8.dp)) {
                     Icon(Icons.Default.Warning, contentDescription = null, tint = Color.Red, modifier = Modifier.size(16.dp))
@@ -425,13 +433,14 @@ fun GrievanceTicketCard(data: Map<String, Any>, isAdmin: Boolean, db: FirebaseFi
             if (isAdmin) {
                 Text("Filed by: ${data["userEmail"]}", fontSize = 10.sp, color = Color.Gray)
 
-                // Add Dropdown logic same as before...
                 DropdownMenu(expanded = showStatusMenu, onDismissRequest = { showStatusMenu = false }) {
                     listOf("Pending", "In Progress", "Resolved").forEach { status ->
                         DropdownMenuItem(
                             text = { Text(status) },
                             onClick = {
-                                if (docId.isNotEmpty()) { db.collection("all_grievances").document(docId).update("status", status) }
+                                if (docId.isNotEmpty()) {
+                                    db.collection("all_grievances").document(docId).update("status", status)
+                                }
                                 showStatusMenu = false
                             }
                         )

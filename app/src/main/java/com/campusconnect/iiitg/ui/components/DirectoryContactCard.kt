@@ -1,7 +1,5 @@
 package com.campusconnect.iiitg.ui.components
 
-import android.content.Intent
-import android.net.Uri
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -25,6 +23,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.campusconnect.iiitg.model.Contact
+import com.campusconnect.iiitg.utils.safeDial
+import com.campusconnect.iiitg.utils.safeEmail
 
 @Composable
 fun DirectoryContactCard(contact: Contact, isAdmin: Boolean = false, onDelete: () -> Unit = {}) {
@@ -48,20 +48,17 @@ fun DirectoryContactCard(contact: Contact, isAdmin: Boolean = false, onDelete: (
 
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (contact.email.isNotEmpty()) {
-                    IconButton(onClick = {
-                        val intent = Intent(Intent.ACTION_SENDTO).apply { data = Uri.parse("mailto:${contact.email}") }
-                        context.startActivity(intent)
-                    }) { Icon(Icons.Default.Email, "Email", tint = Color(0xFF2196F3)) }
+                    IconButton(onClick = { safeEmail(context, contact.email) }) {
+                        Icon(Icons.Default.Email, "Email", tint = Color(0xFF2196F3))
+                    }
                 }
 
                 if (contact.phone.isNotEmpty()) {
-                    IconButton(onClick = {
-                        val intent = Intent(Intent.ACTION_DIAL).apply { data = Uri.parse("tel:${contact.phone}") }
-                        context.startActivity(intent)
-                    }) { Icon(Icons.Default.Call, "Call", tint = Color(0xFF4CAF50)) }
+                    IconButton(onClick = { safeDial(context, contact.phone) }) {
+                        Icon(Icons.Default.Call, "Call", tint = Color(0xFF4CAF50))
+                    }
                 }
 
-                // THE DELETE BUTTON
                 if (isAdmin) {
                     IconButton(onClick = onDelete) {
                         Icon(Icons.Default.Delete, "Delete", tint = Color.Red.copy(alpha = 0.7f))

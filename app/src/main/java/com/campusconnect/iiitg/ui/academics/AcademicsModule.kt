@@ -1,6 +1,5 @@
 package com.campusconnect.iiitg.ui.academics
 
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -84,14 +83,5 @@ fun AcademicsModule(isAdminUser: Boolean, onBack: () -> Unit) {
                 4 -> PhoneDirectory(isAdmin = isAdminUser)
             }
         }
-    }
-}
-
-@Suppress("unused")
-@Composable
-fun AcademicClassItem(name: String, time: String, loc: String) {
-    Row(modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-        Column { Text(name, fontWeight = FontWeight.Bold); Text(loc, style = MaterialTheme.typography.bodySmall) }
-        Text(time, color = MaterialTheme.colorScheme.primary)
     }
 }

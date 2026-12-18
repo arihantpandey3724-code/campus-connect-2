@@ -1,0 +1,466 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model
+// ===============================================================
+//
+// This security rules file assumes the following Firestore collections
+// and document structures used by the CampusConnectIIITG Android app:
+//
+// Collection: admins
+// Document ID: {email} (lowercase verified email string, e.g., admin@iiitg.ac.in)
+// Fields: Empty or metadata-only (existence of document grants admin role).
+// Access: Read by self (to verify own admin status) or existing admins.
+//         Client writes are completely denied; provision via Console/Admin SDK.
+//
+// Collection: all_grievances
+// Document ID: auto-generated
+// Fields:
+//   - category: string (required, enum: "Boy's Hostel", "Girl's Hostel", "Academic Block", "SAC", "Others")
+//   - annex: string (required, enum: "Annex-1", "Annex-2A", "Annex-2B", "Old Boy's Hostel", "Girl's Hostel", "Campus")
+//   - problemType: string (required, 1..60 chars)
+//   - location: string (required, 0..100 chars; empty string allowed for "Others" category)
+//   - description: string (required, 1..2000 chars)
+//   - userEmail: string (required, valid email matching authEmail(), immutable)
+//   - status: string (required, enum: "Pending", "In Progress", "Resolved"; must be "Pending" on create)
+//   - isUrgent: bool (required, immutable)
+//   - urgencyReason: string (required, enum: "Student Flagged", "Safety Keyword Detected", "High Frequency Issue", "Normal", immutable)
+//   - timestamp: timestamp (required, recent on create, immutable)
+//
+// Collection: urgent_alerts
+// Document ID: {docId} (mirrors corresponding all_grievances document ID)
+// Fields: Identical to all_grievances, with isUrgent == true on create.
+//
+// Collection: mess_menu
+// Document ID: {day} ("Monday".."Sunday")
+// Fields:
+//   - breakfast: string (required, 0..500 chars)
+//   - lunch: string (required, 0..500 chars)
+//   - dinner: string (required, 0..500 chars)
+//
+// Collection: mess_rebates
+// Document ID: auto-generated
+// Fields:
+//   - from: string (required, YYYY-MM-DD, <= to, immutable)
+//   - to: string (required, YYYY-MM-DD, immutable)
+//   - reason: string (required, 0..500 chars, immutable)
+//   - userEmail: string (required, valid email matching authEmail(), immutable)
+//   - status: string (required, enum: "Pending", "Approved", "Rejected"; "Pending" on create)
+//   - timestamp: timestamp (required, recent on create, immutable)
+//
+// Collection: leaves
+// Document ID: auto-generated
+// Fields:
+//   - destination: string (required, 1..200 chars, immutable)
+//   - departureDate: string (required, YYYY-MM-DD, immutable)
+//   - parentContact: string (required, 0..30 chars, immutable)
+//   - userEmail: string (required, valid email matching authEmail(), immutable)
+//   - status: string (required, enum: "Pending", "Approved", "Rejected"; "Pending" on create)
+//   - timestamp: timestamp (required, recent on create, immutable)
+//
+// Collection: user_courses
+// Document ID: auto-generated
+// Fields:
+//   - courseName: string (required, 1..120 chars)
+//   - courseCode: string (required, 1..30 chars)
+//   - userEmail: string (required, valid email matching authEmail(), immutable)
+//   - timestamp: timestamp (required, recent on create, immutable)
+//
+// Collection: attendance
+// Document ID: auto-generated or existing {docId}
+// Fields:
+//   - userEmail: string (required, valid email matching authEmail(), immutable)
+//   - courseId: string (required, 1..128 chars, immutable)
+//   - attended: int (required, 0..10000, attended <= total)
+//   - total: int (required, 0..10000)
+//   - lastUpdated: timestamp (required, recent on create/update)
+//
+// Collection: notices
+// Document ID: auto-generated
+// Fields:
+//   - id: string (required, 0..128 chars; serialized from Notice data class)
+//   - title: string (required, 1..200 chars)
+//   - content: string (required, 0..5000 chars)
+//   - date: string (required, YYYY-MM-DD)
+//   - timestamp: timestamp (required, recent on create, immutable)
+//
+// Collection: campus_calendar
+// Document ID: auto-generated
+// Fields:
+//   - title: string (required, 1..200 chars)
+//   - date: string (required, YYYY-M-D or YYYY-MM-DD)
+//   - type: string (required, 1..30 chars, e.g., "Holiday")
+//   - userEmail: string (required, valid email matching authEmail(), immutable)
+//
+// Collection: user_events
+// Document ID: auto-generated
+// Fields:
+//   - title: string (required, 1..200 chars)
+//   - date: string (required, YYYY-M-D or YYYY-MM-DD)
+//   - type: string (required, 1..30 chars, e.g., "Personal")
+//   - userEmail: string (required, valid email matching authEmail(), immutable)
+//
+// Collection: directory & hostel_directory
+// Document ID: auto-generated
+// Fields:
+//   - id: string (required, 0..128 chars; serialized from Contact data class)
+//   - name: string (required, 1..120 chars)
+//   - role: string (required, 0..120 chars)
+//   - phone: string (required, 0..30 chars)
+//   - email: string (required, empty string or valid email <= 254 chars)
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isSignedInAndVerified() {
+      return isAuthenticated() &&
+             request.auth.token.email_verified == true &&
+             request.auth.token.email is string &&
+             request.auth.token.email.size() > 0;
+    }
+
+    function authEmail() {
+      return request.auth.token.email.lower();
+    }
+
+    function isAdmin() {
+      return isSignedInAndVerified() &&
+             exists(/databases/$(database)/documents/admins/$(authEmail()));
+    }
+
+    function isCampusUser() {
+      return isSignedInAndVerified() &&
+             (authEmail().matches('^[a-zA-Z0-9._%+-]+@iiitg\\.ac\\.in$') || isAdmin());
+    }
+
+    function isOwnerEmail(email) {
+      return isCampusUser() && email is string && email.lower() == authEmail();
+    }
+
+    function isDocOwnerByEmail() {
+      return isCampusUser() &&
+             resource.data.userEmail is string &&
+             resource.data.userEmail == authEmail();
+    }
+
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    function hasExactFields(fields) {
+      return hasOnlyAllowedFields(fields) && hasRequiredFields(fields);
+    }
+
+    function isStringInRange(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function validStringLength(field, minLen, maxLen) {
+      return isStringInRange(request.resource.data[field], minLen, maxLen);
+    }
+
+    function isValidEmail(email) {
+      return email is string &&
+             email.size() <= 254 &&
+             email.matches('^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$');
+    }
+
+    function isValidDateOnlyString(dateStr) {
+      return dateStr is string &&
+             dateStr.matches('^\\d{4}-\\d{2}-\\d{2}$');
+    }
+
+    function isValidFlexibleDateString(dateStr) {
+      return dateStr is string &&
+             dateStr.matches('^\\d{4}-\\d{1,2}-\\d{1,2}$');
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    // Tolerates minor mobile client clock skew (+/- 15 minutes) around request.time
+    function isRecentTimestamp(time) {
+      return time is timestamp &&
+             time >= request.time - duration.value(15, 'm') &&
+             time <= request.time + duration.value(15, 'm');
+    }
+
+    // ===============================================================
+    // Domain Validators (Called in BOTH create and update rules)
+    // ===============================================================
+
+    function isValidGrievance(data) {
+      return hasExactFields([
+               'category', 'annex', 'problemType', 'location', 'description',
+               'userEmail', 'status', 'isUrgent', 'urgencyReason', 'timestamp'
+             ]) &&
+             data.category in ["Boy's Hostel", "Girl's Hostel", "Academic Block", "SAC", "Others"] &&
+             data.annex in ["Annex-1", "Annex-2A", "Annex-2B", "Old Boy's Hostel", "Girl's Hostel", "Campus"] &&
+             isStringInRange(data.problemType, 1, 60) &&
+             isStringInRange(data.location, 0, 100) &&
+             isStringInRange(data.description, 1, 2000) &&
+             isValidEmail(data.userEmail) &&
+             data.status in ['Pending', 'In Progress', 'Resolved'] &&
+             data.isUrgent is bool &&
+             data.urgencyReason in ['Student Flagged', 'Safety Keyword Detected', 'High Frequency Issue', 'Normal'] &&
+             data.timestamp is timestamp;
+    }
+
+    function isValidMessMenu(data) {
+      return hasExactFields(['breakfast', 'lunch', 'dinner']) &&
+             isStringInRange(data.breakfast, 0, 500) &&
+             isStringInRange(data.lunch, 0, 500) &&
+             isStringInRange(data.dinner, 0, 500);
+    }
+
+    function isValidMessRebate(data) {
+      return hasExactFields(['from', 'to', 'reason', 'userEmail', 'status', 'timestamp']) &&
+             isValidDateOnlyString(data.from) &&
+             isValidDateOnlyString(data.to) &&
+             data.from <= data.to &&
+             isStringInRange(data.reason, 0, 500) &&
+             isValidEmail(data.userEmail) &&
+             data.status in ['Pending', 'Approved', 'Rejected'] &&
+             data.timestamp is timestamp;
+    }
+
+    function isValidLeave(data) {
+      return hasExactFields(['destination', 'departureDate', 'parentContact', 'userEmail', 'status', 'timestamp']) &&
+             isStringInRange(data.destination, 1, 200) &&
+             isValidDateOnlyString(data.departureDate) &&
+             isStringInRange(data.parentContact, 0, 30) &&
+             isValidEmail(data.userEmail) &&
+             data.status in ['Pending', 'Approved', 'Rejected'] &&
+             data.timestamp is timestamp;
+    }
+
+    function isValidUserCourse(data) {
+      return hasExactFields(['courseName', 'courseCode', 'userEmail', 'timestamp']) &&
+             isStringInRange(data.courseName, 1, 120) &&
+             isStringInRange(data.courseCode, 1, 30) &&
+             isValidEmail(data.userEmail) &&
+             data.timestamp is timestamp;
+    }
+
+    function isValidAttendance(data) {
+      return hasExactFields(['userEmail', 'courseId', 'attended', 'total', 'lastUpdated']) &&
+             isValidEmail(data.userEmail) &&
+             isStringInRange(data.courseId, 1, 128) &&
+             data.attended is int && data.attended >= 0 && data.attended <= 10000 &&
+             data.total is int && data.total >= 0 && data.total <= 10000 &&
+             data.attended <= data.total &&
+             data.lastUpdated is timestamp;
+    }
+
+    function isValidNotice(data) {
+      return hasExactFields(['id', 'title', 'content', 'date', 'timestamp']) &&
+             isStringInRange(data.id, 0, 128) &&
+             isStringInRange(data.title, 1, 200) &&
+             isStringInRange(data.content, 0, 5000) &&
+             isValidDateOnlyString(data.date) &&
+             data.timestamp is timestamp;
+    }
+
+    function isValidCalendarEvent(data) {
+      return hasExactFields(['title', 'date', 'type', 'userEmail']) &&
+             isStringInRange(data.title, 1, 200) &&
+             isValidFlexibleDateString(data.date) &&
+             isStringInRange(data.type, 1, 30) &&
+             isValidEmail(data.userEmail);
+    }
+
+    function isValidDirectoryContact(data) {
+      return hasExactFields(['id', 'name', 'role', 'phone', 'email']) &&
+             isStringInRange(data.id, 0, 128) &&
+             isStringInRange(data.name, 1, 120) &&
+             isStringInRange(data.role, 0, 120) &&
+             isStringInRange(data.phone, 0, 30) &&
+             (data.email == '' || isValidEmail(data.email));
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    // Admins: Verified users may check ONLY their own admin doc; existing admins may read all.
+    // NOTE: Client-side unauthenticated whitelist checks (AuthScreens.kt) and client-side
+    // listing of all admin emails for urgent alerts (GrievanceModule.kt) should be moved to
+    // Cloud Functions to avoid exposing admin email lists or allowing unauthenticated reads.
+    match /admins/{email} {
+      allow read: if isSignedInAndVerified() && (email == authEmail() || isAdmin());
+      allow write: if false;
+    }
+
+    // Grievances: Students read/create their own; admins read all and update status only.
+    // NOTE: Cross-user frequency lookup in GrievanceForm (GrievanceModule.kt) should move
+    // to a Cloud Function trigger so students cannot query other students' private complaints.
+    match /all_grievances/{docId} {
+      allow read: if isAdmin() || isDocOwnerByEmail();
+      allow create: if isCampusUser() &&
+                    isValidGrievance(request.resource.data) &&
+                    request.resource.data.userEmail == authEmail() &&
+                    request.resource.data.status == 'Pending' &&
+                    isRecentTimestamp(request.resource.data.timestamp);
+      allow update: if isAdmin() &&
+                    isValidGrievance(request.resource.data) &&
+                    areImmutableFieldsUnchanged([
+                      'category', 'annex', 'problemType', 'location', 'description',
+                      'userEmail', 'isUrgent', 'urgencyReason', 'timestamp'
+                    ]);
+      allow delete: if false;
+    }
+
+    // Urgent Alerts: Admin-only read/update/delete; campus users may submit urgent alerts for themselves.
+    match /urgent_alerts/{docId} {
+      allow read: if isAdmin();
+      allow create: if isCampusUser() &&
+                    isValidGrievance(request.resource.data) &&
+                    request.resource.data.userEmail == authEmail() &&
+                    request.resource.data.status == 'Pending' &&
+                    request.resource.data.isUrgent == true &&
+                    isRecentTimestamp(request.resource.data.timestamp);
+      allow update: if isAdmin() &&
+                    isValidGrievance(request.resource.data) &&
+                    areImmutableFieldsUnchanged([
+                      'category', 'annex', 'problemType', 'location', 'description',
+                      'userEmail', 'isUrgent', 'urgencyReason', 'timestamp'
+                    ]);
+      allow delete: if isAdmin();
+    }
+
+    // Mess Menu: Campus users read; admins write specific weekday documents.
+    match /mess_menu/{day} {
+      allow read: if isCampusUser();
+      allow create, update: if isAdmin() &&
+                            day in ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'] &&
+                            isValidMessMenu(request.resource.data);
+      allow delete: if isAdmin();
+    }
+
+    // Mess Rebates: Owner or admin read; owner creates Pending & may cancel Pending; admin approves/rejects.
+    match /mess_rebates/{docId} {
+      allow read: if isAdmin() || isDocOwnerByEmail();
+      allow create: if isCampusUser() &&
+                    isValidMessRebate(request.resource.data) &&
+                    request.resource.data.userEmail == authEmail() &&
+                    request.resource.data.status == 'Pending' &&
+                    isRecentTimestamp(request.resource.data.timestamp);
+      allow update: if isAdmin() &&
+                    isValidMessRebate(request.resource.data) &&
+                    areImmutableFieldsUnchanged(['from', 'to', 'reason', 'userEmail', 'timestamp']) &&
+                    resource.data.status == 'Pending' &&
+                    request.resource.data.status in ['Approved', 'Rejected'];
+      allow delete: if isDocOwnerByEmail() && resource.data.status == 'Pending';
+    }
+
+    // Hostel Leaves: Owner or admin read; owner creates Pending & may withdraw Pending; admin approves/rejects.
+    match /leaves/{docId} {
+      allow read: if isAdmin() || isDocOwnerByEmail();
+      allow create: if isCampusUser() &&
+                    isValidLeave(request.resource.data) &&
+                    request.resource.data.userEmail == authEmail() &&
+                    request.resource.data.status == 'Pending' &&
+                    isRecentTimestamp(request.resource.data.timestamp);
+      allow update: if isAdmin() &&
+                    isValidLeave(request.resource.data) &&
+                    areImmutableFieldsUnchanged(['destination', 'departureDate', 'parentContact', 'userEmail', 'timestamp']) &&
+                    resource.data.status == 'Pending' &&
+                    request.resource.data.status in ['Approved', 'Rejected'];
+      allow delete: if isDocOwnerByEmail() && resource.data.status == 'Pending';
+    }
+
+    // User Courses: Owner-only read/create/delete.
+    match /user_courses/{docId} {
+      allow read: if isDocOwnerByEmail();
+      allow create: if isCampusUser() &&
+                    isValidUserCourse(request.resource.data) &&
+                    request.resource.data.userEmail == authEmail() &&
+                    isRecentTimestamp(request.resource.data.timestamp);
+      allow update: if false;
+      allow delete: if isDocOwnerByEmail();
+    }
+
+    // Attendance: Owner-only CRUD with integer bounds and immutable ownership/courseId.
+    match /attendance/{docId} {
+      allow read: if isDocOwnerByEmail();
+      allow create: if isCampusUser() &&
+                    isValidAttendance(request.resource.data) &&
+                    request.resource.data.userEmail == authEmail() &&
+                    isRecentTimestamp(request.resource.data.lastUpdated);
+      allow update: if isDocOwnerByEmail() &&
+                    isValidAttendance(request.resource.data) &&
+                    areImmutableFieldsUnchanged(['userEmail', 'courseId']) &&
+                    isRecentTimestamp(request.resource.data.lastUpdated);
+      allow delete: if isDocOwnerByEmail();
+    }
+
+    // Notices: Campus users read; admins create/update/delete.
+    match /notices/{docId} {
+      allow read: if isCampusUser();
+      allow create: if isAdmin() &&
+                    isValidNotice(request.resource.data) &&
+                    isRecentTimestamp(request.resource.data.timestamp);
+      allow update: if isAdmin() &&
+                    isValidNotice(request.resource.data) &&
+                    areImmutableFieldsUnchanged(['timestamp']);
+      allow delete: if isAdmin();
+    }
+
+    // Campus Calendar: Campus users read; admins create/update/delete.
+    match /campus_calendar/{docId} {
+      allow read: if isCampusUser();
+      allow create: if isAdmin() &&
+                    isValidCalendarEvent(request.resource.data) &&
+                    request.resource.data.userEmail == authEmail();
+      allow update: if isAdmin() &&
+                    isValidCalendarEvent(request.resource.data) &&
+                    areImmutableFieldsUnchanged(['userEmail']);
+      allow delete: if isAdmin();
+    }
+
+    // User Personal Events: Owner-only CRUD.
+    match /user_events/{docId} {
+      allow read: if isDocOwnerByEmail();
+      allow create: if isCampusUser() &&
+                    isValidCalendarEvent(request.resource.data) &&
+                    request.resource.data.userEmail == authEmail();
+      allow update: if isDocOwnerByEmail() &&
+                    isValidCalendarEvent(request.resource.data) &&
+                    areImmutableFieldsUnchanged(['userEmail']);
+      allow delete: if isDocOwnerByEmail();
+    }
+
+    // Phone & Hostel Directories: Campus users read; admins manage entries.
+    match /directory/{docId} {
+      allow read: if isCampusUser();
+      allow create, update: if isAdmin() && isValidDirectoryContact(request.resource.data);
+      allow delete: if isAdmin();
+    }
+
+    match /hostel_directory/{docId} {
+      allow read: if isCampusUser();
+      allow create, update: if isAdmin() && isValidDirectoryContact(request.resource.data);
+      allow delete: if isAdmin();
+    }
+
+    // Default Deny: Explicitly block all unmatched collections and subcollections.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

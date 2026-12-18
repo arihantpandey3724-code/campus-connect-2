@@ -25,13 +25,11 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.ScrollableTabRow
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
@@ -39,6 +37,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -55,6 +54,7 @@ import androidx.compose.ui.unit.sp
 import com.google.firebase.Timestamp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.Query
 import java.time.Instant.ofEpochMilli
 import java.time.ZoneId
@@ -70,23 +70,19 @@ fun MessModule(isAdmin: Boolean, onBack: () -> Unit) {
     val context = LocalContext.current
     val userEmail = FirebaseAuth.getInstance().currentUser?.email ?: "Unknown"
 
-    // Menu States
     var breakfast by remember { mutableStateOf("") }
     var lunch by remember { mutableStateOf("") }
     var dinner by remember { mutableStateOf("") }
 
-    // --- REBATE & HISTORY STATES ---
     var rebateFrom by remember { mutableStateOf("") }
     var rebateTo by remember { mutableStateOf("") }
     var rebateReason by remember { mutableStateOf("") }
     var rebateHistory by remember { mutableStateOf<List<Map<String, Any>>>(emptyList()) }
 
-    // Date Picker States
     var showDatePicker by remember { mutableStateOf(false) }
     var activeDateField by remember { mutableStateOf("from") }
     val datePickerState = rememberDatePickerState()
 
-    // Fetch menu
     LaunchedEffect(selectedDay) {
         db.collection("mess_menu").document(selectedDay).get()
             .addOnSuccessListener { doc ->
@@ -98,8 +94,8 @@ fun MessModule(isAdmin: Boolean, onBack: () -> Unit) {
             }
     }
 
-    // --- FETCH REBATE HISTORY (Type-Explicit Fix) ---
-    LaunchedEffect(selectedTab) {
+    DisposableEffect(selectedTab, isAdmin, userEmail) {
+        var listener: ListenerRegistration? = null
         if (selectedTab == 2) {
             val query = if (isAdmin) {
                 db.collection("mess_rebates")
@@ -107,10 +103,13 @@ fun MessModule(isAdmin: Boolean, onBack: () -> Unit) {
                 db.collection("mess_rebates").whereEqualTo("userEmail", userEmail)
             }
 
-            query.orderBy("timestamp", Query.Direction.DESCENDING)
-                .addSnapshotListener { snap, _ ->
+            listener = query.orderBy("timestamp", Query.Direction.DESCENDING)
+                .addSnapshotListener { snap, error ->
+                    if (error != null) {
+                        Toast.makeText(context, error.localizedMessage ?: "Failed to load rebate history", Toast.LENGTH_SHORT).show()
+                        return@addSnapshotListener
+                    }
                     if (snap != null) {
-                        // FIX: Explicitly define the map type to fix the inference error
                         rebateHistory = snap.documents.map { doc ->
                             val data = doc.data ?: emptyMap<String, Any>()
                             data + ("docId" to doc.id)
@@ -118,9 +117,9 @@ fun MessModule(isAdmin: Boolean, onBack: () -> Unit) {
                     }
                 }
         }
+        onDispose { listener?.remove() }
     }
 
-    // --- DATE PICKER DIALOG ---
     if (showDatePicker) {
         DatePickerDialog(
             onDismissRequest = { showDatePicker = false },
@@ -164,7 +163,6 @@ fun MessModule(isAdmin: Boolean, onBack: () -> Unit) {
                     OutlinedTextField(value = dinner, onValueChange = { if (isAdmin) dinner = it }, label = { Text("Dinner") }, modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp), readOnly = !isAdmin)
                     if (isAdmin) {
                         Button(onClick = {
-                            // FIX: Explicitly define HashMap types
                             val updatedMenu = hashMapOf<String, Any>("breakfast" to breakfast, "lunch" to lunch, "dinner" to dinner)
                             db.collection("mess_menu").document(selectedDay).set(updatedMenu).addOnSuccessListener { Toast.makeText(context, "Menu updated!", Toast.LENGTH_SHORT).show() }
                         }, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF4CAF50))) { Text("Save Changes") }
@@ -175,9 +173,51 @@ fun MessModule(isAdmin: Boolean, onBack: () -> Unit) {
                 Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
                     Text("Apply for Mess Rebate", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                     Spacer(Modifier.height(16.dp))
-                    OutlinedTextField(value = rebateFrom, onValueChange = { }, label = { Text("From Date") }, readOnly = true, modifier = Modifier.fillMaxWidth().clickable { activeDateField = "from"; showDatePicker = true }, enabled = false, colors = OutlinedTextFieldDefaults.colors(disabledTextColor = Color.Black, disabledBorderColor = Color.Gray), trailingIcon = { Icon(Icons.Default.DateRange, null) })
+
+                    Box(modifier = Modifier.fillMaxWidth()) {
+                        OutlinedTextField(
+                            value = rebateFrom,
+                            onValueChange = { },
+                            label = { Text("From Date") },
+                            readOnly = true,
+                            modifier = Modifier.fillMaxWidth(),
+                            trailingIcon = {
+                                IconButton(onClick = { activeDateField = "from"; showDatePicker = true }) {
+                                    Icon(Icons.Default.DateRange, "Select From Date")
+                                }
+                            }
+                        )
+                        Box(
+                            modifier = Modifier.matchParentSize().clickable {
+                                activeDateField = "from"
+                                showDatePicker = true
+                            }
+                        )
+                    }
+
                     Spacer(Modifier.height(12.dp))
-                    OutlinedTextField(value = rebateTo, onValueChange = { }, label = { Text("To Date") }, readOnly = true, modifier = Modifier.fillMaxWidth().clickable { activeDateField = "to"; showDatePicker = true }, enabled = false, colors = OutlinedTextFieldDefaults.colors(disabledTextColor = Color.Black, disabledBorderColor = Color.Gray), trailingIcon = { Icon(Icons.Default.DateRange, null) })
+
+                    Box(modifier = Modifier.fillMaxWidth()) {
+                        OutlinedTextField(
+                            value = rebateTo,
+                            onValueChange = { },
+                            label = { Text("To Date") },
+                            readOnly = true,
+                            modifier = Modifier.fillMaxWidth(),
+                            trailingIcon = {
+                                IconButton(onClick = { activeDateField = "to"; showDatePicker = true }) {
+                                    Icon(Icons.Default.DateRange, "Select To Date")
+                                }
+                            }
+                        )
+                        Box(
+                            modifier = Modifier.matchParentSize().clickable {
+                                activeDateField = "to"
+                                showDatePicker = true
+                            }
+                        )
+                    }
+
                     Spacer(Modifier.height(12.dp))
                     OutlinedTextField(value = rebateReason, onValueChange = { rebateReason = it }, label = { Text("Reason") }, modifier = Modifier.fillMaxWidth())
 
@@ -186,13 +226,11 @@ fun MessModule(isAdmin: Boolean, onBack: () -> Unit) {
                             Toast.makeText(context, "Select dates", Toast.LENGTH_SHORT).show()
                             return@Button
                         }
-                        // FIX: Logic check for date range
                         if (rebateFrom > rebateTo) {
                             Toast.makeText(context, "Error: 'From' date cannot be after 'To' date", Toast.LENGTH_LONG).show()
                             return@Button
                         }
 
-                        // FIX: Explicit HashMap type <String, Any>
                         val reb = hashMapOf<String, Any>(
                             "from" to rebateFrom,
                             "to" to rebateTo,
@@ -225,7 +263,7 @@ fun MessModule(isAdmin: Boolean, onBack: () -> Unit) {
 
 @Composable
 fun RebateHistoryCard(rebate: Map<String, Any>, isAdmin: Boolean, db: FirebaseFirestore) {
-    val context = LocalContext.current // Added to show Toasts
+    val context = LocalContext.current
     val status = rebate["status"]?.toString() ?: "Pending"
     val docId = rebate["docId"]?.toString() ?: ""
     val color = when (status) {
@@ -252,7 +290,6 @@ fun RebateHistoryCard(rebate: Map<String, Any>, isAdmin: Boolean, db: FirebaseFi
                     OutlinedButton(onClick = { db.collection("mess_rebates").document(docId).update("status", "Rejected") }, modifier = Modifier.weight(1f)) { Text("Reject") }
                 }
             } else if (!isAdmin && status == "Pending") {
-                // FIXED: Better error handling for the delete operation
                 TextButton(onClick = {
                     if (docId.isNotEmpty()) {
                         db.collection("mess_rebates").document(docId).delete()
@@ -268,17 +305,5 @@ fun RebateHistoryCard(rebate: Map<String, Any>, isAdmin: Boolean, db: FirebaseFi
                 }
             }
         }
-    }
-}
-
-@Suppress("unused")
-@Composable
-fun MessItem(title: String, time: String, menu: String) {
-    Column(modifier = Modifier.padding(vertical = 8.dp)) {
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(title, fontWeight = FontWeight.Bold); Text(time, style = MaterialTheme.typography.bodySmall)
-        }
-        Text(menu, style = MaterialTheme.typography.bodyMedium)
-        HorizontalDivider(modifier = Modifier.padding(top = 8.dp))
     }
 }

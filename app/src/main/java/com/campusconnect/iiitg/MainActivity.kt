@@ -28,8 +28,6 @@ import com.campusconnect.iiitg.ui.notice.NoticeBoardModule
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
 
-// --- MAIN ACTIVITY ---
-
 class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -48,24 +46,26 @@ fun CampusSuperApp() {
     val auth = remember { FirebaseAuth.getInstance() }
     val db = FirebaseFirestore.getInstance()
 
-    // 1. User State
     var currentUser by remember {
         mutableStateOf(if (auth.currentUser?.isEmailVerified == true) auth.currentUser else null)
     }
 
-    // 2. Navigation & Admin States
     var isUnlocked by remember { mutableStateOf(false) }
     var currentScreen by remember { mutableStateOf("Dashboard") }
     var isAdmin by remember { mutableStateOf(false) }
 
-    // --- CRITICAL: THE BACK BUTTON LOGIC ---
-    // If user is on any screen other than Dashboard, back button returns to Dashboard.
-    // If user is ALREADY on Dashboard, BackHandler is disabled, so the app closes.
+    val logoutAction = {
+        auth.signOut()
+        currentUser = null
+        isUnlocked = false
+        isAdmin = false
+        currentScreen = "Dashboard"
+    }
+
     BackHandler(enabled = currentScreen != "Dashboard" && isUnlocked && currentUser != null) {
         currentScreen = "Dashboard"
     }
 
-    // 3. Sync verification state
     LaunchedEffect(Unit) {
         auth.currentUser?.let { user ->
             user.reload().addOnCompleteListener {
@@ -76,33 +76,36 @@ fun CampusSuperApp() {
         }
     }
 
-    // 4. Admin Whitelist Check
     LaunchedEffect(currentUser) {
         if (currentUser != null) {
             val email = currentUser!!.email?.lowercase() ?: ""
             db.collection("admins").document(email).get()
                 .addOnSuccessListener { isAdmin = it.exists() }
+        } else {
+            isAdmin = false
         }
     }
 
-    // --- UI ROUTING ---
-    if (!isUnlocked) {
-        AuthGate(onSuccess = { isUnlocked = true })
-    } else if (currentUser == null) {
-        ManualLoginScreen(onLoginSuccess = { currentUser = auth.currentUser })
+    // Show Login first if unauthenticated; only lock already signed-in sessions with AuthGate.
+    if (currentUser == null) {
+        ManualLoginScreen(
+            onLoginSuccess = {
+                currentUser = auth.currentUser
+                isUnlocked = true
+            }
+        )
+    } else if (!isUnlocked) {
+        AuthGate(
+            onSuccess = { isUnlocked = true },
+            onLogout = logoutAction
+        )
     } else {
         when (currentScreen) {
             "Dashboard" -> DashboardScreen(
                 userEmail = currentUser?.email ?: "Student",
                 onNavigate = { currentScreen = it },
                 onLock = { isUnlocked = false },
-                onLogout = {
-                    auth.signOut()
-                    currentUser = null
-                    isUnlocked = false
-                    isAdmin = false
-                    currentScreen = "Dashboard"
-                }
+                onLogout = logoutAction
             )
             "Grievance" -> GrievanceModule(
                 isAdminUser = isAdmin,

@@ -40,21 +40,13 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.campusconnect.iiitg.BuildConfig
+import com.campusconnect.iiitg.utils.safeShareText
 import com.google.ai.client.generativeai.GenerativeModel
 import kotlinx.coroutines.launch
 
 // For sharing Study planner
 fun shareStudyPlan(context: Context, planText: String) {
-    val sendIntent = Intent().apply {
-        action = Intent.ACTION_SEND
-        // We use EXTRA_TEXT to supply the literal data to be sent
-        putExtra(Intent.EXTRA_TEXT, planText)
-        type = "text/plain" // The type of content is plain text
-    }
-
-    // createChooser ensures the app selector always appears
-    val shareIntent = Intent.createChooser(sendIntent, "Share Study Plan via")
-    context.startActivity(shareIntent)
+    safeShareText(context, planText, "Share Study Plan via")
 }
 
 @Composable

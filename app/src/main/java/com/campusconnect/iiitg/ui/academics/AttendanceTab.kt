@@ -25,7 +25,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -50,15 +50,15 @@ fun AttendanceTab() {
     var attendanceData by remember { mutableStateOf<Map<String, Map<String, Any>>>(emptyMap()) }
     var isLoading by remember { mutableStateOf(true) }
 
-    LaunchedEffect(Unit) {
-        db.collection("user_courses").whereEqualTo("userEmail", userEmail)
+    DisposableEffect(userEmail) {
+        val coursesListener = db.collection("user_courses").whereEqualTo("userEmail", userEmail)
             .addSnapshotListener { snap, _ ->
                 if (snap != null) {
                     courseList = snap.documents.map { it.data?.plus("docId" to it.id) ?: emptyMap() }
                 }
             }
 
-        db.collection("attendance").whereEqualTo("userEmail", userEmail)
+        val attendanceListener = db.collection("attendance").whereEqualTo("userEmail", userEmail)
             .addSnapshotListener { snap, _ ->
                 if (snap != null) {
                     val map = mutableMapOf<String, Map<String, Any>>()
@@ -71,6 +71,11 @@ fun AttendanceTab() {
                 }
                 isLoading = false
             }
+
+        onDispose {
+            coursesListener.remove()
+            attendanceListener.remove()
+        }
     }
 
     if (isLoading) {

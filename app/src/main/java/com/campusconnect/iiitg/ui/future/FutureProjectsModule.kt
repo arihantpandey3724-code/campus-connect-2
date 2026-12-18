@@ -49,7 +49,7 @@ fun FutureProjectsModule(onBack: () -> Unit) {
     Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
-            Text("Product Roadmap 2025", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+            Text("Upcoming Institute Services", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
         }
 
         Text(
@@ -92,7 +92,7 @@ fun FutureProjectsModule(onBack: () -> Unit) {
         Spacer(Modifier.weight(1f))
 
         Text(
-            "Built with ❤️ by Team CampusConnect",
+            "CampusConnect • IIIT Guwahati",
             modifier = Modifier.fillMaxWidth().padding(16.dp),
             textAlign = TextAlign.Center,
             style = MaterialTheme.typography.labelSmall,
