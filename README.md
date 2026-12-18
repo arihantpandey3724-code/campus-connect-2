@@ -42,7 +42,6 @@ CampusConnectIIITG/
 │   ├── firestore.rules                  # Hardened Cloud Firestore Security Rules (v2)
 │   ├── firestore.indexes.json           # Composite index definitions
 │   └── storage.rules                    # Firebase Storage rules
-└── CHANGELOG.md                         # Prompt-by-prompt change & rollback log
 ```
 
 ---
@@ -64,10 +63,6 @@ CampusConnectIIITG/
 4. Deploy [firebase/firestore.rules](firebase/firestore.rules) and verify composite indexes from [firebase/firestore.indexes.json](firebase/firestore.indexes.json) in Firebase Console.
 
 ---
-
-## Change History
-
-See [CHANGELOG.md](CHANGELOG.md) for the complete prompt-by-prompt log (`LOG-001` onward), commit hashes, and rollback commands.
 
 ## Contributors
 
