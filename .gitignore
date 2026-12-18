@@ -13,3 +13,9 @@
 .externalNativeBuild
 .cxx
 local.properties
+*.jks
+*.keystore
+*.env
+.env.*
+*firebase-adminsdk*.json
+*service-account*.json
