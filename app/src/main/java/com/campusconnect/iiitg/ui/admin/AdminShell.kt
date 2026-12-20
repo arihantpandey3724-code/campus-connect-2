@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
@@ -55,7 +54,6 @@ enum class AdminSectionTab(val title: String) {
 fun AdminShell(
     adminProfile: AdminProfile,
     onLock: () -> Unit,
-    onSwitchToStudentView: () -> Unit,
     onLogout: () -> Unit,
     adminViewModel: AdminViewModel = viewModel()
 ) {
@@ -129,9 +127,6 @@ fun AdminShell(
                     )
                 }
 
-                IconButton(onClick = onSwitchToStudentView) {
-                    Icon(Icons.Default.SwapHoriz, contentDescription = "Student Preview")
-                }
                 IconButton(onClick = onLock) {
                     Icon(Icons.Default.Lock, contentDescription = "Lock Session")
                 }

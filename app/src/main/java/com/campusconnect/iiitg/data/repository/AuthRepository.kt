@@ -36,12 +36,16 @@ class AuthRepository(
         return runCatching {
             val result = auth.signInWithEmailAndPassword(cleanEmail, password).await()
             val user = result.user
-            if (user != null && user.isEmailVerified) {
-                user
-            } else {
+            if (user == null || !user.isEmailVerified) {
                 auth.signOut()
                 throw IllegalStateException("Verify your email first!")
             }
+            val adminProfile = runCatching { adminRepository.getAdminProfile(cleanEmail) }.getOrNull()
+            if (adminProfile != null && adminProfile.isActive) {
+                auth.signOut()
+                throw IllegalStateException("Official account detected. Please sign in via Official / Admin Portal Login.")
+            }
+            user
         }
     }
 

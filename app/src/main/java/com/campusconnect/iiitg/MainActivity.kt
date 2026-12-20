@@ -94,15 +94,12 @@ fun CampusSuperApp(sessionViewModel: AppSessionViewModel = viewModel()) {
         AdminShell(
             adminProfile = session.adminProfile!!,
             onLock = { sessionViewModel.lockSession() },
-            onSwitchToStudentView = { sessionViewModel.switchToStudentView() },
             onLogout = {
                 showAdminLoginPortal = false
                 sessionViewModel.logout()
             }
         )
     } else {
-        // Student experience stays clean; admins previewing student mode don't get mixed admin controls here.
-        val isPreviewingAsAdmin = session.isAdmin
         when (session.currentScreen) {
             "Dashboard" -> DashboardScreen(
                 userEmail = session.currentUser?.email ?: "Student",
@@ -111,11 +108,6 @@ fun CampusSuperApp(sessionViewModel: AppSessionViewModel = viewModel()) {
                 onLogout = {
                     showAdminLoginPortal = false
                     sessionViewModel.logout()
-                },
-                onReturnToAdminConsole = if (isPreviewingAsAdmin) {
-                    { sessionViewModel.switchToAdminConsole() }
-                } else {
-                    null
                 }
             )
             "Grievance" -> GrievanceModule(

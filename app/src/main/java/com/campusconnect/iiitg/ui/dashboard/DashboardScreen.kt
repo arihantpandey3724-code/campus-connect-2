@@ -18,11 +18,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Verified
-import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
@@ -49,8 +47,7 @@ fun DashboardScreen(
     userEmail: String,
     onNavigate: (String) -> Unit,
     onLock: () -> Unit,
-    onLogout: () -> Unit,
-    onReturnToAdminConsole: (() -> Unit)? = null
+    onLogout: () -> Unit
 ) {
     val studentRepo = remember { StudentRepository() }
     val studentProfile by produceState<StudentProfile?>(initialValue = null, key1 = userEmail) {
@@ -105,19 +102,6 @@ fun DashboardScreen(
                     )
                 }
                 Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "Open Profile", tint = Color.Gray)
-            }
-        }
-
-        if (onReturnToAdminConsole != null) {
-            Spacer(modifier = Modifier.height(12.dp))
-            Button(
-                onClick = onReturnToAdminConsole,
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(10.dp)
-            ) {
-                Icon(Icons.Default.AdminPanelSettings, contentDescription = null)
-                Spacer(Modifier.width(8.dp))
-                Text("Return to Admin Console")
             }
         }
 

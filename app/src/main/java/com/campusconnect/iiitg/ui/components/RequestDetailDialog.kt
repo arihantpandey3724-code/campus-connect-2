@@ -59,11 +59,11 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.campusconnect.iiitg.data.repository.RequestDetailRepository
+import com.campusconnect.iiitg.domain.RebateUtils
 import com.campusconnect.iiitg.model.IIITGConstants
 import com.campusconnect.iiitg.model.RequestQueryMessage
 import com.campusconnect.iiitg.model.StudentProfile
 import com.campusconnect.iiitg.utils.safeDial
-import com.campusconnect.iiitg.viewmodel.AdminViewModel
 import com.google.firebase.Timestamp
 import java.text.SimpleDateFormat
 import java.util.Locale
@@ -357,7 +357,7 @@ fun RequestDetailDialog(
                                 RequestKind.MESS_REBATE -> {
                                     val from = requestData["from"]?.toString().orEmpty()
                                     val to = requestData["to"]?.toString().orEmpty()
-                                    val days = AdminViewModel.computeRebateDays(from, to)
+                                    val days = RebateUtils.computeRebateDays(from, to)
                                     DetailKeyValue("From Date", from)
                                     DetailKeyValue("To Date", to)
                                     if (days != null) DetailKeyValue("Total Duration", "$days day(s)")

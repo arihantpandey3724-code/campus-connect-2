@@ -54,13 +54,13 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.campusconnect.iiitg.data.repository.PortalConfigRepository
 import com.campusconnect.iiitg.data.repository.RequestDetailRepository
 import com.campusconnect.iiitg.data.repository.StudentRepository
+import com.campusconnect.iiitg.domain.RebateUtils
 import com.campusconnect.iiitg.model.PortalControls
 import com.campusconnect.iiitg.model.StudentProfile
 import com.campusconnect.iiitg.ui.components.LiveRequestDetailModal
 import com.campusconnect.iiitg.ui.components.PortalPausedBanner
 import com.campusconnect.iiitg.ui.components.RequestKind
 import com.campusconnect.iiitg.ui.components.RequestSummaryCard
-import com.campusconnect.iiitg.viewmodel.AdminViewModel
 import com.campusconnect.iiitg.viewmodel.MessViewModel
 import kotlinx.coroutines.launch
 import java.time.Instant.ofEpochMilli
@@ -331,7 +331,7 @@ fun MessModule(
                             val docId = rebate["docId"]?.toString().orEmpty()
                             val from = rebate["from"]?.toString().orEmpty()
                             val to = rebate["to"]?.toString().orEmpty()
-                            val daysCount = AdminViewModel.computeRebateDays(from, to)
+                            val daysCount = RebateUtils.computeRebateDays(from, to)
                             val title = "$from to $to" + (if (daysCount != null) " ($daysCount days)" else "")
                             val meta = if (status == "Query Raised") {
                                 "Official query raised — tap to view & reply"

@@ -19,7 +19,8 @@ Official campus utility and student services Android application for **Indian In
 
 ### Dedicated Official / Admin Console (`Stage 2`)
 * **Role-Based Admin Portal Login:** Role dropdown (`Dean`, `Registrar`, `Chief Warden`, `Hostel Warden`, `Caretaker`, `Mess Committee`, `Grievance Cell`, `SAC`, `IT Cell / Super Admin`) → dynamic personnel list from Firestore → credential verification.
-* **Separated `AdminShell`:** Role-scoped tabs with live clickable KPI Overview cards, clickable Role Permissions shortcuts, Online Form Portal Kill-Switches (`SUPER_ADMIN`), urgent grievance alert banner, and Student Preview mode.
+* **Separated `AdminShell`:** Strictly isolated admin-only console (no Student view switching) with role-scoped tabs, clickable KPI Overview cards, clickable Role Permissions shortcuts, Online Form Portal Kill-Switches (`SUPER_ADMIN`), and urgent grievance alert banner.
+* **Standalone Extraction Ready:** See [ADMIN_SEPARATION_READINESS.md](ADMIN_SEPARATION_READINESS.md) for extracting the Admin portal into a separate Web App (`admin-web/`) or standalone Admin APK upon institute approval.
 * **IIITG Student Directory (`Students` Tab):** Full searchable student directory for active officials; **Add Manually (one-by-one), Edit, Verify, Delete, and Bulk Import via Excel (`.xlsx`), `.csv`, or `.xml`** restricted strictly to `IT Cell / Super Admin` (`SUPER_ADMIN`).
 * **Operations Consoles & Request Detail Sheets:**
   * *Compact Queues + Detailed Review Modal:* All Leave, Mess Rebate, and Grievance cards open a detail sheet displaying joined IIITG Student Profile context, verification action (`Verify Details`), official query thread (`Raise Query` + live Student Reply), and optional remarks/reasons for final decisions (`Approve` / `Reject` / `Resolve`).

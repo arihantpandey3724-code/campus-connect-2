@@ -53,12 +53,10 @@ class AppSessionViewModel(
         _uiState.value = _uiState.value.copy(
             currentUser = user,
             isUnlocked = true,
-            isAdminMode = false
+            adminProfile = null,
+            isAdminMode = false,
+            currentScreen = "Dashboard"
         )
-        viewModelScope.launch {
-            val profile = authRepository.getAdminProfile(user?.email)?.takeIf { it.isActive }
-            _uiState.value = _uiState.value.copy(adminProfile = profile)
-        }
     }
 
     fun unlockSession() {
@@ -71,19 +69,6 @@ class AppSessionViewModel(
 
     fun navigateTo(screen: String) {
         _uiState.value = _uiState.value.copy(currentScreen = screen)
-    }
-
-    fun switchToStudentView() {
-        _uiState.value = _uiState.value.copy(
-            isAdminMode = false,
-            currentScreen = "Dashboard"
-        )
-    }
-
-    fun switchToAdminConsole() {
-        if (_uiState.value.isAdmin) {
-            _uiState.value = _uiState.value.copy(isAdminMode = true)
-        }
     }
 
     fun logout() {
