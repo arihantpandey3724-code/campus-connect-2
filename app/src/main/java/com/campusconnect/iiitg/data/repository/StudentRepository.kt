@@ -160,40 +160,6 @@ class StudentRepository(
         )
     }
 
-    suspend fun updateOwnProfileByStudent(
-        email: String,
-        updated: StudentProfile,
-        currentlyVerified: Boolean
-    ): Result<Unit> = runCatching {
-        val cleanEmail = email.trim().lowercase()
-        require(cleanEmail.isNotBlank()) { "User email unavailable." }
-
-        if (currentlyVerified) {
-            // Official institute fields remain locked after IT Cell verification
-            val personalUpdates = hashMapOf<String, Any>(
-                "studentPhone" to updated.studentPhone.trim(),
-                "parentName" to updated.parentName.trim(),
-                "parentRelation" to updated.parentRelation.ifBlank { "Father" },
-                "parentPhone" to updated.parentPhone.trim(),
-                "emergencyContact" to updated.emergencyContact.trim(),
-                "bloodGroup" to updated.bloodGroup.trim(),
-                "homeAddress" to updated.homeAddress.trim(),
-                "messPlan" to updated.messPlan.ifBlank { "Regular" },
-                "updatedAt" to Timestamp.now()
-            )
-            db.collection("students").document(cleanEmail).update(personalUpdates).await()
-        } else {
-            val safeProfile = updated.copy(
-                email = cleanEmail,
-                isVerified = false,
-                verifiedBy = "",
-                isActive = true,
-                updatedAt = Timestamp.now()
-            )
-            db.collection("students").document(cleanEmail).set(toPayload(safeProfile)).await()
-        }
-    }
-
     private fun toPayload(student: StudentProfile): HashMap<String, Any> = hashMapOf(
         "email" to student.email.trim().lowercase(),
         "rollNumber" to student.rollNumber.trim(),

@@ -8,7 +8,7 @@ Official campus utility and student services Android application for **Indian In
 
 ### Student Experience
 * **Authentication & Security:** Institutional `@iiitg.ac.in` email verification, dedicated Official/Admin Portal entry, and biometric/device-PIN session lock (`BiometricHelper`).
-* **My IIITG Profile (`students`):** Full IIITG academic/hostel/emergency profile view & editing; IT-Cell-verified roll number, programme, department, batch, and hostel fields lock automatically after verification.
+* **My Official IIITG Record (`students`):** Read-only view of official academic, hostel, and emergency contact details managed exclusively by IT Cell.
 * **Grievance Redressal Portal:** Categorized issue reporting (`Boy's Hostel`, `Girl's Hostel`, `SAC`, `Academic Block`, `Others`) with urgent safety flagging, compact summary cards, full detail sheets with query replies, and live form pause banners.
 * **Academics Hub:** Gemini-powered AI Study Planner, SPI/CPI goal feasibility calculator, Course Manager, 75% Attendance Tracker, and Campus Phone Directory.
 * **Hostel Hub:** Outstation Leave applications (with optional return date & reason), compact history cards opening detail sheets with verification badges & official query replies, and Hostel Staff Directory.
@@ -20,7 +20,7 @@ Official campus utility and student services Android application for **Indian In
 ### Dedicated Official / Admin Console (`Stage 2`)
 * **Role-Based Admin Portal Login:** Role dropdown (`Dean`, `Registrar`, `Chief Warden`, `Hostel Warden`, `Caretaker`, `Mess Committee`, `Grievance Cell`, `SAC`, `IT Cell / Super Admin`) → dynamic personnel list from Firestore → credential verification.
 * **Separated `AdminShell`:** Role-scoped tabs with live clickable KPI Overview cards, clickable Role Permissions shortcuts, Online Form Portal Kill-Switches (`SUPER_ADMIN`), urgent grievance alert banner, and Student Preview mode.
-* **IIITG Student Directory (`Students` Tab):** Full searchable student directory for active officials; **Add, Edit, Verify, Delete, and Bulk CSV/XML Import** restricted strictly to `IT Cell / Super Admin` (`SUPER_ADMIN`).
+* **IIITG Student Directory (`Students` Tab):** Full searchable student directory for active officials; **Add Manually (one-by-one), Edit, Verify, Delete, and Bulk Import via Excel (`.xlsx`), `.csv`, or `.xml`** restricted strictly to `IT Cell / Super Admin` (`SUPER_ADMIN`).
 * **Operations Consoles & Request Detail Sheets:**
   * *Compact Queues + Detailed Review Modal:* All Leave, Mess Rebate, and Grievance cards open a detail sheet displaying joined IIITG Student Profile context, verification action (`Verify Details`), official query thread (`Raise Query` + live Student Reply), and optional remarks/reasons for final decisions (`Approve` / `Reject` / `Resolve`).
   * *Mess Portal:* Weekly menu editor + Rebate approval queue with auto-calculated days count and approved CSV export/share.

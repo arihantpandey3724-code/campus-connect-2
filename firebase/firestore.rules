@@ -41,15 +41,15 @@ rules_version = '2';
 // Document ID: {email} (lowercase verified email string matching data.email)
 // Fields:
 //   - email: string (required, valid email matching lowercase doc ID, immutable)
-//   - rollNumber: string (required, 0..30 chars; immutable for student once verified)
+//   - rollNumber: string (required, 0..30 chars)
 //   - fullName: string (required, 0..120 chars)
-//   - programme: string (required, 0..60 chars; immutable for student once verified)
-//   - department: string (required, 0..120 chars; immutable for student once verified)
-//   - batchYear: string (required, 0..30 chars; immutable for student once verified)
+//   - programme: string (required, 0..60 chars)
+//   - department: string (required, 0..120 chars)
+//   - batchYear: string (required, 0..30 chars)
 //   - semester: string (required, 0..30 chars)
 //   - gender: string (required, 0..30 chars)
-//   - hostel: string (required, 0..60 chars; immutable for student once verified)
-//   - roomNumber: string (required, 0..30 chars; immutable for student once verified)
+//   - hostel: string (required, 0..60 chars)
+//   - roomNumber: string (required, 0..30 chars)
 //   - messPlan: string (required, 0..30 chars)
 //   - studentPhone: string (required, 0..30 chars)
 //   - parentName: string (required, 0..120 chars)
@@ -58,12 +58,12 @@ rules_version = '2';
 //   - emergencyContact: string (required, 0..30 chars)
 //   - bloodGroup: string (required, 0..30 chars)
 //   - homeAddress: string (required, 0..300 chars)
-//   - isVerified: bool (required; false on student create, immutable for student update)
-//   - verifiedBy: string (required, 0..254 chars; '' on student create, immutable for student update)
-//   - isActive: bool (required; true on student create, immutable for student update)
+//   - isVerified: bool (required)
+//   - verifiedBy: string (required, 0..254 chars)
+//   - isActive: bool (required)
 //   - updatedAt: timestamp (required, recent on create/update)
-// Access: Active admins or profile owner read; SUPER_ADMIN or owner (restricted) create/update;
-//         only SUPER_ADMIN can verify, import, or delete student profiles.
+// Access: Active admins or profile owner read; only SUPER_ADMIN (IT Cell) can
+//         create, update, verify, bulk-import, or delete student profiles.
 //
 // Collection: audit_logs
 // Document ID: auto-generated
@@ -672,30 +672,17 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // Student Directory: Active admins or owner read; only SUPER_ADMIN among admins can
-    // write, bulk-import, verify, or delete. Students can self-create (unverified) and update
-    // personal contact fields (official academic/hostel fields lock once verified).
+    // Student Directory: Active admins or owner read; only SUPER_ADMIN (IT Cell) can
+    // create, update, verify, bulk-import, or delete student profiles.
     match /students/{email} {
       allow read: if isActiveAdmin() || isOwnerEmail(email);
-      allow create: if (isSuperAdmin() &&
-                        isValidStudentProfile(request.resource.data, email) &&
-                        isRecentTimestamp(request.resource.data.updatedAt)) ||
-                       (isOwnerEmail(email) &&
-                        isValidStudentProfile(request.resource.data, email) &&
-                        request.resource.data.isVerified == false &&
-                        request.resource.data.verifiedBy == '' &&
-                        request.resource.data.isActive == true &&
-                        isRecentTimestamp(request.resource.data.updatedAt));
-      allow update: if (isSuperAdmin() &&
-                        isValidStudentProfile(request.resource.data, email) &&
-                        areImmutableFieldsUnchanged(['email']) &&
-                        isRecentTimestamp(request.resource.data.updatedAt)) ||
-                       (isOwnerEmail(email) &&
-                        isValidStudentProfile(request.resource.data, email) &&
-                        areImmutableFieldsUnchanged(['email', 'isVerified', 'verifiedBy', 'isActive']) &&
-                        isRecentTimestamp(request.resource.data.updatedAt) &&
-                        (!resource.data.isVerified ||
-                         areImmutableFieldsUnchanged(['rollNumber', 'programme', 'department', 'batchYear', 'hostel', 'roomNumber'])));
+      allow create: if isSuperAdmin() &&
+                    isValidStudentProfile(request.resource.data, email) &&
+                    isRecentTimestamp(request.resource.data.updatedAt);
+      allow update: if isSuperAdmin() &&
+                    isValidStudentProfile(request.resource.data, email) &&
+                    areImmutableFieldsUnchanged(['email']) &&
+                    isRecentTimestamp(request.resource.data.updatedAt);
       allow delete: if isSuperAdmin();
     }
 

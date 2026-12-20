@@ -168,12 +168,17 @@ fun AdminStudentsTab(
     val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             runCatching {
-                val content = context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }.orEmpty()
-                val name = uri.lastPathSegment.orEmpty()
                 val mime = context.contentResolver.getType(uri).orEmpty()
-                bulkSourceName = name.ifBlank { mime }
-                rawBulkText = content
-                parsePreview = StudentBulkParser.parseByExtension(content, "$name $mime")
+                val name = uri.lastPathSegment.orEmpty()
+                val hint = "$name $mime"
+                val parsed = context.contentResolver.openInputStream(uri)?.use { stream ->
+                    StudentBulkParser.parseStream(stream, hint)
+                } ?: StudentBulkParseResult(emptyList(), listOf("Unable to open selected file."))
+                bulkSourceName = name.ifBlank { mime }.ifBlank { "excel_upload" }
+                parsePreview = parsed
+                if (parsed.students.isEmpty() && parsed.errors.isNotEmpty()) {
+                    Toast.makeText(context, parsed.errors.first(), Toast.LENGTH_LONG).show()
+                }
             }.onFailure { err ->
                 Toast.makeText(context, err.localizedMessage ?: "Failed to read file", Toast.LENGTH_SHORT).show()
             }
@@ -434,38 +439,52 @@ fun AdminStudentsTab(
         )
     }
 
-    // IT Cell Bulk CSV / XML Import Dialog
+    // IT Cell Bulk Excel (.xlsx) / CSV / XML Import Dialog
     if (showImportDialog && canEditStudents) {
         AlertDialog(
             onDismissRequest = { showImportDialog = false },
-            title = { Text("Import Students (CSV / XML)") },
+            title = { Text("Import Students (Excel / CSV / XML)") },
             text = {
                 Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     TabRow(selectedTabIndex = importModeTab) {
-                        Tab(selected = importModeTab == 0, onClick = { importModeTab = 0 }, text = { Text("Import Data") })
-                        Tab(selected = importModeTab == 1, onClick = { importModeTab = 1 }, text = { Text("Templates") })
+                        Tab(selected = importModeTab == 0, onClick = { importModeTab = 0 }, text = { Text("Upload / Paste") })
+                        Tab(selected = importModeTab == 1, onClick = { importModeTab = 1 }, text = { Text("Sheet Format") })
                     }
                     if (importModeTab == 0) {
                         Button(
                             onClick = {
-                                filePicker.launch(arrayOf("text/csv", "text/comma-separated-values", "text/xml", "application/xml", "*/*"))
+                                filePicker.launch(
+                                    arrayOf(
+                                        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                                        "application/vnd.ms-excel",
+                                        "text/csv",
+                                        "text/comma-separated-values",
+                                        "text/xml",
+                                        "application/xml",
+                                        "*/*"
+                                    )
+                                )
                             },
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Icon(Icons.Default.UploadFile, null)
                             Spacer(Modifier.width(6.dp))
-                            Text("Choose .CSV or .XML File")
+                            Text("Choose Excel (.xlsx), .csv, or .xml")
+                        }
+                        if (bulkSourceName != "pasted.csv" && parsePreview != null) {
+                            Text("Loaded file: $bulkSourceName", fontSize = 11.sp, color = MaterialTheme.colorScheme.primary)
                         }
                         OutlinedTextField(
                             value = rawBulkText,
                             onValueChange = {
                                 rawBulkText = it
+                                bulkSourceName = "pasted"
                                 parsePreview = null
                             },
-                            label = { Text("Or Paste CSV / XML Content") },
+                            label = { Text("Or Paste CSV / XML Rows Directly") },
                             modifier = Modifier.fillMaxWidth(),
-                            minLines = 5,
-                            maxLines = 8
+                            minLines = 4,
+                            maxLines = 7
                         )
                         OutlinedButton(
                             onClick = {
@@ -473,13 +492,13 @@ fun AdminStudentsTab(
                             },
                             modifier = Modifier.fillMaxWidth(),
                             enabled = rawBulkText.isNotBlank()
-                        ) { Text("Validate & Preview") }
+                        ) { Text("Validate Pasted Text") }
 
                         parsePreview?.let { res ->
                             Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))) {
                                 Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                     Text(
-                                        "Ready to import: ${res.students.size} valid student(s)",
+                                        "Ready to register: ${res.students.size} valid student(s)",
                                         fontWeight = FontWeight.Bold,
                                         color = Color(0xFF2E7D32),
                                         fontSize = 13.sp
@@ -495,7 +514,12 @@ fun AdminStudentsTab(
                             }
                         }
                     } else {
-                        Text("Sample CSV Format:", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                        Text("Excel (.xlsx) & CSV Header Columns:", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                        Text(
+                            "Required column: email. Optional: rollNumber, fullName, programme, department, batchYear, semester, gender, hostel, roomNumber, messPlan, studentPhone, parentName, parentRelation, parentPhone, emergencyContact, bloodGroup, homeAddress.",
+                            fontSize = 11.sp,
+                            color = Color.DarkGray
+                        )
                         OutlinedTextField(
                             value = StudentBulkParser.sampleCsvTemplate(),
                             onValueChange = {},
@@ -530,6 +554,7 @@ fun AdminStudentsTab(
             },
             confirmButton = {
                 val preview = parsePreview
+                val hasValidImport = (preview?.students?.isNotEmpty() == true) || rawBulkText.isNotBlank()
                 Button(
                     onClick = {
                         val toImport = preview?.students ?: StudentBulkParser.parseByExtension(rawBulkText, bulkSourceName).students
@@ -537,15 +562,15 @@ fun AdminStudentsTab(
                             Toast.makeText(context, "No valid student rows to import", Toast.LENGTH_SHORT).show()
                             return@Button
                         }
-                        adminViewModel.importStudents(toImport, bulkSourceName.ifBlank { "bulk" }, profile) { msg ->
+                        adminViewModel.importStudents(toImport, bulkSourceName.ifBlank { "excel_sheet" }, profile) { msg ->
                             Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
                         }
                         showImportDialog = false
                         rawBulkText = ""
                         parsePreview = null
                     },
-                    enabled = rawBulkText.isNotBlank()
-                ) { Text("Import Students") }
+                    enabled = hasValidImport
+                ) { Text("Register Students") }
             },
             dismissButton = {
                 TextButton(onClick = { showImportDialog = false }) { Text("Cancel") }
@@ -576,18 +601,20 @@ fun AdminStudentsTab(
                 Button(onClick = { openAddStudent() }, modifier = Modifier.weight(1f)) {
                     Icon(Icons.Default.Add, null)
                     Spacer(Modifier.width(4.dp))
-                    Text("Add Student", fontSize = 13.sp)
+                    Text("Add Manually", fontSize = 13.sp)
                 }
                 OutlinedButton(
                     onClick = {
                         parsePreview = null
+                        rawBulkText = ""
+                        bulkSourceName = "excel_upload"
                         showImportDialog = true
                     },
                     modifier = Modifier.weight(1f)
                 ) {
                     Icon(Icons.Default.UploadFile, null)
                     Spacer(Modifier.width(4.dp))
-                    Text("CSV / XML", fontSize = 13.sp)
+                    Text("Excel / CSV / XML", fontSize = 13.sp)
                 }
             }
             Spacer(Modifier.height(8.dp))

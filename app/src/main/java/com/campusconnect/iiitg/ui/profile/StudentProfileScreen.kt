@@ -1,9 +1,7 @@
 package com.campusconnect.iiitg.ui.profile
 
-import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -18,112 +16,51 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Badge
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Verified
-import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExposedDropdownMenuBox
-import androidx.compose.material3.ExposedDropdownMenuDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.MenuAnchorType
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.campusconnect.iiitg.data.repository.StudentRepository
-import com.campusconnect.iiitg.model.IIITGConstants
 import com.campusconnect.iiitg.model.StudentProfile
-import kotlinx.coroutines.launch
 
 @Composable
 fun StudentProfileScreen(
     userEmail: String,
     onBack: () -> Unit
 ) {
-    val context = LocalContext.current
     val repo = remember { StudentRepository() }
-    val scope = rememberCoroutineScope()
-
-    val existingProfile by produceState<StudentProfile?>(initialValue = null, key1 = userEmail) {
+    val studentProfile by produceState<StudentProfile?>(initialValue = null, key1 = userEmail) {
         repo.observeStudentProfile(userEmail).collect { value = it }
     }
-
-    var rollNumber by remember { mutableStateOf("") }
-    var fullName by remember { mutableStateOf("") }
-    var programme by remember { mutableStateOf(IIITGConstants.programmes.first()) }
-    var department by remember { mutableStateOf(IIITGConstants.departments.first()) }
-    var batchYear by remember { mutableStateOf("") }
-    var semester by remember { mutableStateOf("") }
-    var gender by remember { mutableStateOf(IIITGConstants.genders.first()) }
-    var hostel by remember { mutableStateOf(IIITGConstants.hostels.first()) }
-    var roomNumber by remember { mutableStateOf("") }
-    var messPlan by remember { mutableStateOf(IIITGConstants.messPlans.first()) }
-    var studentPhone by remember { mutableStateOf("") }
-    var parentName by remember { mutableStateOf("") }
-    var parentRelation by remember { mutableStateOf(IIITGConstants.parentRelations.first()) }
-    var parentPhone by remember { mutableStateOf("") }
-    var emergencyContact by remember { mutableStateOf("") }
-    var bloodGroup by remember { mutableStateOf("") }
-    var homeAddress by remember { mutableStateOf("") }
-
-    var isSaving by remember { mutableStateOf(false) }
-    var initializedForEmail by remember { mutableStateOf("") }
-
-    LaunchedEffect(existingProfile, userEmail) {
-        val loaded = existingProfile
-        val tag = "${userEmail}_${loaded?.updatedAt?.seconds ?: 0L}"
-        if (loaded != null && initializedForEmail != tag) {
-            rollNumber = loaded.rollNumber
-            fullName = loaded.fullName
-            programme = loaded.programme.ifBlank { "B.Tech" }
-            department = loaded.department.ifBlank { "CSE" }
-            batchYear = loaded.batchYear
-            semester = loaded.semester
-            gender = loaded.gender.ifBlank { "Male" }
-            hostel = loaded.hostel.ifBlank { "Annex-1" }
-            roomNumber = loaded.roomNumber
-            messPlan = loaded.messPlan.ifBlank { "Regular" }
-            studentPhone = loaded.studentPhone
-            parentName = loaded.parentName
-            parentRelation = loaded.parentRelation.ifBlank { "Father" }
-            parentPhone = loaded.parentPhone
-            emergencyContact = loaded.emergencyContact
-            bloodGroup = loaded.bloodGroup
-            homeAddress = loaded.homeAddress
-            initializedForEmail = tag
-        }
-    }
-
-    val isVerified = existingProfile?.isVerified == true
 
     Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
-            Text("My IIITG Profile", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+            Text("My IIITG Record", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
         }
 
         Spacer(Modifier.height(10.dp))
 
+        val isVerified = studentProfile?.isVerified == true
         Surface(
-            color = if (isVerified) Color(0xFF2E7D32).copy(alpha = 0.1f) else MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f),
+            color = if (isVerified) Color(0xFF2E7D32).copy(alpha = 0.1f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
             shape = RoundedCornerShape(10.dp),
             border = if (isVerified) BorderStroke(1.dp, Color(0xFF2E7D32).copy(alpha = 0.35f)) else null,
             modifier = Modifier.fillMaxWidth()
@@ -137,228 +74,84 @@ fun StudentProfileScreen(
                 )
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    text = if (isVerified) {
-                        "Verified by IT Cell (${existingProfile?.verifiedBy?.ifBlank { "Admin" }}). Official academic & hostel fields are locked; contact details remain editable."
-                    } else {
-                        "Complete your IIITG details for faster leave, mess rebate, and grievance verification."
-                    },
+                    text = "Official student records are read-only and managed exclusively by IIITG IT Cell. Contact IT Cell if any correction is needed.",
                     fontSize = 12.sp
                 )
             }
         }
 
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(14.dp))
 
-        Column(
-            modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            OutlinedTextField(
-                value = userEmail.trim().lowercase(),
-                onValueChange = {},
-                readOnly = true,
-                label = { Text("Institute Email") },
-                modifier = Modifier.fillMaxWidth()
-            )
-            OutlinedTextField(
-                value = fullName,
-                onValueChange = { fullName = it },
-                label = { Text("Full Name *") },
+        val profile = studentProfile
+        if (profile == null) {
+            Card(
                 modifier = Modifier.fillMaxWidth(),
-                singleLine = true
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(
-                    value = rollNumber,
-                    onValueChange = { if (!isVerified) rollNumber = it },
-                    readOnly = isVerified,
-                    label = { Text("Roll Number *") },
-                    modifier = Modifier.weight(1f),
-                    singleLine = true
-                )
-                OutlinedTextField(
-                    value = batchYear,
-                    onValueChange = { if (!isVerified) batchYear = it },
-                    readOnly = isVerified,
-                    label = { Text("Batch Year") },
-                    modifier = Modifier.weight(1f),
-                    singleLine = true
-                )
-            }
-
-            ProfileDropdown("Programme", programme, IIITGConstants.programmes, enabled = !isVerified) { programme = it }
-            ProfileDropdown("Department", department, IIITGConstants.departments, enabled = !isVerified) { department = it }
-
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(
-                    value = semester,
-                    onValueChange = { semester = it },
-                    label = { Text("Semester") },
-                    modifier = Modifier.weight(1f),
-                    singleLine = true
-                )
-                Box(modifier = Modifier.weight(1f)) {
-                    ProfileDropdown("Gender", gender, IIITGConstants.genders, enabled = !isVerified) { gender = it }
-                }
-            }
-
-            ProfileDropdown("Hostel / Annex", hostel, IIITGConstants.hostels, enabled = !isVerified) { hostel = it }
-
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(
-                    value = roomNumber,
-                    onValueChange = { if (!isVerified) roomNumber = it },
-                    readOnly = isVerified,
-                    label = { Text("Room No.") },
-                    modifier = Modifier.weight(1f),
-                    singleLine = true
-                )
-                Box(modifier = Modifier.weight(1f)) {
-                    ProfileDropdown("Mess Plan", messPlan, IIITGConstants.messPlans, enabled = true) { messPlan = it }
-                }
-            }
-
-            OutlinedTextField(
-                value = studentPhone,
-                onValueChange = { studentPhone = it },
-                label = { Text("Student Mobile Number") },
-                modifier = Modifier.fillMaxWidth(),
-                singleLine = true
-            )
-
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(
-                    value = parentName,
-                    onValueChange = { parentName = it },
-                    label = { Text("Parent / Guardian Name") },
-                    modifier = Modifier.weight(1.4f),
-                    singleLine = true
-                )
-                Box(modifier = Modifier.weight(1f)) {
-                    ProfileDropdown("Relation", parentRelation, IIITGConstants.parentRelations, enabled = true) { parentRelation = it }
-                }
-            }
-
-            OutlinedTextField(
-                value = parentPhone,
-                onValueChange = { parentPhone = it },
-                label = { Text("Parent Contact Number") },
-                modifier = Modifier.fillMaxWidth(),
-                singleLine = true
-            )
-
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(
-                    value = emergencyContact,
-                    onValueChange = { emergencyContact = it },
-                    label = { Text("Emergency Contact") },
-                    modifier = Modifier.weight(1.4f),
-                    singleLine = true
-                )
-                OutlinedTextField(
-                    value = bloodGroup,
-                    onValueChange = { bloodGroup = it },
-                    label = { Text("Blood Group") },
-                    modifier = Modifier.weight(1f),
-                    singleLine = true
-                )
-            }
-
-            OutlinedTextField(
-                value = homeAddress,
-                onValueChange = { homeAddress = it },
-                label = { Text("Home Address") },
-                modifier = Modifier.fillMaxWidth(),
-                minLines = 2
-            )
-
-            Spacer(Modifier.height(4.dp))
-
-            Button(
-                onClick = {
-                    if (fullName.isBlank() || rollNumber.isBlank()) {
-                        Toast.makeText(context, "Full Name and Roll Number are required", Toast.LENGTH_SHORT).show()
-                        return@Button
-                    }
-                    isSaving = true
-                    scope.launch {
-                        val updated = StudentProfile(
-                            email = userEmail.trim().lowercase(),
-                            rollNumber = rollNumber,
-                            fullName = fullName,
-                            programme = programme,
-                            department = department,
-                            batchYear = batchYear,
-                            semester = semester,
-                            gender = gender,
-                            hostel = hostel,
-                            roomNumber = roomNumber,
-                            messPlan = messPlan,
-                            studentPhone = studentPhone,
-                            parentName = parentName,
-                            parentRelation = parentRelation,
-                            parentPhone = parentPhone,
-                            emergencyContact = emergencyContact,
-                            bloodGroup = bloodGroup,
-                            homeAddress = homeAddress,
-                            isVerified = existingProfile?.isVerified ?: false,
-                            verifiedBy = existingProfile?.verifiedBy.orEmpty()
-                        )
-                        repo.updateOwnProfileByStudent(userEmail, updated, isVerified)
-                            .onSuccess {
-                                isSaving = false
-                                Toast.makeText(context, "Profile saved!", Toast.LENGTH_SHORT).show()
-                            }
-                            .onFailure { err ->
-                                isSaving = false
-                                Toast.makeText(context, err.localizedMessage ?: "Failed to save profile", Toast.LENGTH_LONG).show()
-                            }
-                    }
-                },
-                modifier = Modifier.fillMaxWidth().height(52.dp),
-                shape = RoundedCornerShape(12.dp),
-                enabled = !isSaving
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f))
             ) {
-                if (isSaving) CircularProgressIndicator(modifier = Modifier.size(22.dp), color = Color.White)
-                else Text(if (isVerified) "Update Contact Details" else "Save My Profile")
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(20.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(Icons.Default.Badge, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(40.dp))
+                    Text("Not Yet Registered by IT Cell", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                    Text(
+                        text = "Your account (${userEmail.trim().lowercase()}) does not have an official student directory entry yet. IT Cell will register your record either manually or via institute sheet.",
+                        fontSize = 13.sp,
+                        color = Color.DarkGray
+                    )
+                }
+            }
+        } else {
+            Column(
+                modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f))
+                ) {
+                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(profile.displayLabel, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                        Text(profile.shortAcademicLine.ifBlank { profile.email }, fontSize = 13.sp, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Medium)
+                        Text(profile.email, fontSize = 12.sp, color = Color.DarkGray)
+                    }
+                }
+
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Academic & Hostel Info", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary, fontSize = 14.sp)
+                        ReadOnlyField("Roll Number", profile.rollNumber)
+                        ReadOnlyField("Programme", profile.programme)
+                        ReadOnlyField("Department", profile.department)
+                        ReadOnlyField("Batch Year / Semester", "${profile.batchYear.ifBlank { "-" }} / Sem ${profile.semester.ifBlank { "-" }}")
+                        ReadOnlyField("Gender", profile.gender)
+                        HorizontalDivider(color = Color.LightGray.copy(alpha = 0.4f))
+                        ReadOnlyField("Hostel & Room", profile.hostelLine)
+                        ReadOnlyField("Mess Plan", profile.messPlan)
+                    }
+                }
+
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Contacts & Emergency", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary, fontSize = 14.sp)
+                        ReadOnlyField("Student Mobile", profile.studentPhone)
+                        ReadOnlyField("Parent / Guardian", "${profile.parentName.ifBlank { "-" }} (${profile.parentRelation})")
+                        ReadOnlyField("Parent Contact", profile.parentPhone)
+                        ReadOnlyField("Emergency Contact", profile.emergencyContact)
+                        ReadOnlyField("Blood Group", profile.bloodGroup)
+                        ReadOnlyField("Home Address", profile.homeAddress)
+                    }
+                }
             }
         }
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ProfileDropdown(
-    label: String,
-    selected: String,
-    options: List<String>,
-    enabled: Boolean,
-    onSelect: (String) -> Unit
-) {
-    var expanded by remember { mutableStateOf(false) }
-    ExposedDropdownMenuBox(
-        expanded = expanded && enabled,
-        onExpandedChange = { if (enabled) expanded = !expanded }
-    ) {
-        OutlinedTextField(
-            value = selected,
-            onValueChange = {},
-            readOnly = true,
-            enabled = enabled,
-            label = { Text(label) },
-            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded && enabled) },
-            modifier = Modifier.fillMaxWidth().menuAnchor(MenuAnchorType.PrimaryNotEditable)
-        )
-        ExposedDropdownMenu(expanded = expanded && enabled, onDismissRequest = { expanded = false }) {
-            options.forEach { opt ->
-                DropdownMenuItem(
-                    text = { Text(opt) },
-                    onClick = {
-                        onSelect(opt)
-                        expanded = false
-                    }
-                )
-            }
-        }
+private fun ReadOnlyField(label: String, value: String) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Text(label, fontSize = 11.sp, color = Color.Gray)
+        Text(value.ifBlank { "-" }, fontSize = 14.sp, fontWeight = FontWeight.Medium)
     }
 }

@@ -10,6 +10,9 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.ByteArrayOutputStream
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 
 class StudentBulkParserAndPermissionsTest {
 
@@ -105,5 +108,68 @@ class StudentBulkParserAndPermissionsTest {
 
         val uiState = AdminDashboardUiState(leaves = filtered)
         assertEquals(2, uiState.pendingLeavesCount) // Query Raised + Query Replied
+    }
+
+    @Test
+    fun parseBytes_readsRealExcelXlsxWorkbook_withSharedStringsAndNumericRollNo() {
+        val sharedStrings = """
+            <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+            <sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" count="6" uniqueCount="6">
+              <si><t>email</t></si>
+              <si><t>rollNumber</t></si>
+              <si><t>fullName</t></si>
+              <si><t>hostel</t></si>
+              <si><t>aarav23@iiitg.ac.in</t></si>
+              <si><t>Aarav Sharma</t></si>
+            </sst>
+        """.trimIndent()
+
+        val sheet1 = """
+            <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+            <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+              <sheetData>
+                <row r="1">
+                  <c r="A1" t="s"><v>0</v></c>
+                  <c r="B1" t="s"><v>1</v></c>
+                  <c r="C1" t="s"><v>2</v></c>
+                  <c r="D1" t="s"><v>3</v></c>
+                </row>
+                <row r="2">
+                  <c r="A2" t="s"><v>4</v></c>
+                  <c r="B2"><v>230101045.0</v></c>
+                  <c r="C2" t="s"><v>5</v></c>
+                  <c r="D2" t="inlineStr"><is><t>Annex-2A</t></is></c>
+                </row>
+              </sheetData>
+            </worksheet>
+        """.trimIndent()
+
+        val baos = ByteArrayOutputStream()
+        ZipOutputStream(baos).use { zos ->
+            zos.putNextEntry(ZipEntry("xl/sharedStrings.xml"))
+            zos.write(sharedStrings.toByteArray(Charsets.UTF_8))
+            zos.closeEntry()
+            zos.putNextEntry(ZipEntry("xl/worksheets/sheet1.xml"))
+            zos.write(sheet1.toByteArray(Charsets.UTF_8))
+            zos.closeEntry()
+        }
+
+        val result = StudentBulkParser.parseBytes(baos.toByteArray(), "iiitg_students.xlsx")
+        assertTrue(result.errors.isEmpty())
+        assertEquals(1, result.students.size)
+        val student = result.students.first()
+        assertEquals("aarav23@iiitg.ac.in", student.email)
+        assertEquals("230101045", student.rollNumber)
+        assertEquals("Aarav Sharma", student.fullName)
+        assertEquals("Annex-2A", student.hostel)
+        assertTrue(student.isVerified)
+    }
+
+    @Test
+    fun parseBytes_givesHelpfulMessageOnLegacyBinaryXls() {
+        val fakeOle2Header = byteArrayOf(0xD0.toByte(), 0xCF.toByte(), 0x11.toByte(), 0xE0.toByte(), 0x00, 0x00)
+        val result = StudentBulkParser.parseBytes(fakeOle2Header, "old_sheet.xls")
+        assertTrue(result.students.isEmpty())
+        assertTrue(result.errors.first().contains(".xlsx"))
     }
 }

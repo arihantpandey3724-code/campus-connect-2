@@ -93,13 +93,13 @@ fun DashboardScreen(
                 Spacer(Modifier.width(10.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = if (studentProfile == null) "Complete Your IIITG Profile" else "My IIITG Profile",
+                        text = if (studentProfile == null) "My IIITG Record" else "My Official IIITG Record",
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 14.sp
                     )
                     Text(
                         text = studentProfile?.let { "${it.shortAcademicLine} • ${it.hostelLine}" }
-                            ?: "Add roll number, hostel, and parent contact details",
+                            ?: "Managed by IT Cell • Tap to view status",
                         fontSize = 11.sp,
                         color = Color.DarkGray
                     )
